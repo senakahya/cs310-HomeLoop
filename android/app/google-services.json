@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "501030282623",
+    "project_id": "homeloop-47cad",
+    "storage_bucket": "homeloop-47cad.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:501030282623:android:cf567d4b8be68050c0e64a",
+        "android_client_info": {
+          "package_name": "edu.sabanci.homeloop"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCcBbCOYpcIvQ58n6etbdeuHluNb29sr14"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
