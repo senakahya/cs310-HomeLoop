@@ -1,0 +1,216 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // HomeLoop schema v0.1 — draft; validate before deployment.
+    function signedIn() { return request.auth != null; }
+    function self(uid) { return signedIn() && request.auth.uid == uid; }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function homePath(hid) { return /databases/$(database)/documents/households/$(hid); }
+    function memberPath(hid, uid) { return /databases/$(database)/documents/households/$(hid)/members/$(uid); }
+    function indexPath(uid, hid) { return /databases/$(database)/documents/users/$(uid)/households/$(hid); }
+    function invitePath(code) { return /databases/$(database)/documents/invites/$(code); }
+    function recipePath(id) { return /databases/$(database)/documents/recipes/$(id); }
+    function member(hid) {
+      return signedIn() && exists(memberPath(hid, request.auth.uid));
+    }
+    function owner(hid) {
+      return member(hid) && get(homePath(hid)).data.ownerId == request.auth.uid;
+    }
+    function exact(d, fields) { return d.keys().hasAll(fields) && d.keys().hasOnly(fields); }
+    function changedOnly(fields) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields); }
+    function nameOK(s) { return s is string && s.size() > 0 && s.size() <= 120; }
+    function colorOK(s) { return s is string && s.matches('^[0-9a-fA-F]{6}$'); }
+    function idOK(s) { return s is string && s.size() > 0 && s.size() <= 1500 && !s.matches('.*[/].*'); }
+    function codeOK(s) { return s is string && s.matches('^[A-Za-z0-9_-]{22,64}$'); }
+    function positive(n) { return n is number && n > 0; }
+    function profileOK(d) {
+      return exact(d, ['name','email','colorHex','activeHouseholdId','createdAt'])
+        && nameOK(d.name) && d.email is string && colorOK(d.colorHex)
+        && (d.activeHouseholdId == null || idOK(d.activeHouseholdId))
+        && d.createdAt is timestamp;
+    }
+    function activeOK(uid, hid) {
+      return hid == null || existsAfter(memberPath(hid, uid));
+    }
+    function displayMatches(uid, d) {
+      let p = getAfter(userPath(uid)).data;
+      return d.name == p.name && d.colorHex == p.colorHex;
+    }
+    function homeOK(d) {
+      return exact(d, ['name','currencyCode','currencySymbol','inviteCode','ownerId','createdAt'])
+        && nameOK(d.name) && idOK(d.ownerId) && codeOK(d.inviteCode)
+        && d.createdAt is timestamp
+        && ((d.currencyCode == 'TRY' && d.currencySymbol == '₺')
+          || (d.currencyCode == 'EUR' && d.currencySymbol == '€')
+          || (d.currencyCode == 'USD' && d.currencySymbol == '$')
+          || (d.currencyCode == 'GBP' && d.currencySymbol == '£'));
+    }
+    function inviteMatchesAfter(hid, code, uid) {
+      let inv = getAfter(invitePath(code)).data;
+      return inv.householdId == hid && inv.createdBy == uid && inv.expiresAt > request.time;
+    }
+    function validJoin(hid, code) {
+      let h = get(homePath(hid)).data;
+      let inv = get(invitePath(code)).data;
+      return h.inviteCode == code && inv.householdId == hid
+        && inv.createdBy == h.ownerId && inv.expiresAt > request.time;
+    }
+    function memberOK(d) {
+      return d.keys().hasAll(['name','colorHex','isOwner','joinedAt'])
+        && d.keys().hasOnly(['name','colorHex','isOwner','joinedAt','joinCode'])
+        && nameOK(d.name) && colorOK(d.colorHex) && d.isOwner is bool
+        && d.joinedAt is timestamp;
+    }
+    function canRemove(hid, uid) {
+      return signedIn() && (self(uid) || owner(hid))
+        && get(homePath(hid)).data.ownerId != uid;
+    }
+
+    match /users/{uid} {
+      allow get: if self(uid);
+      allow create: if self(uid) && profileOK(request.resource.data)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.activeHouseholdId == null;
+      allow update: if self(uid) && profileOK(request.resource.data)
+        && changedOnly(['name','colorHex','activeHouseholdId'])
+        && (request.resource.data.activeHouseholdId == resource.data.activeHouseholdId
+          || activeOK(uid, request.resource.data.activeHouseholdId));
+      allow list, delete: if false;
+
+      match /households/{hid} {
+        allow read: if self(uid);
+        allow create: if self(uid) && exact(request.resource.data, ['joinedAt'])
+          && request.resource.data.joinedAt == request.time
+          && getAfter(memberPath(hid, uid)).data.joinedAt == request.time;
+        allow delete: if canRemove(hid, uid) && !existsAfter(memberPath(hid, uid));
+        allow update: if false;
+      }
+      match /savedRecipes/{rid} {
+        allow read, delete: if self(uid);
+        allow create, update: if self(uid) && exists(recipePath(rid))
+          && exact(request.resource.data, ['savedAt'])
+          && request.resource.data.savedAt == request.time;
+      }
+    }
+
+    match /households/{hid} {
+      // Discover households via the user's membership index, then get by ID.
+      allow get: if member(hid);
+      allow list, delete: if false;
+      allow create: if signedIn() && homeOK(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && getAfter(memberPath(hid, request.auth.uid)).data.isOwner == true
+        && existsAfter(indexPath(request.auth.uid, hid))
+        && inviteMatchesAfter(hid, request.resource.data.inviteCode, request.auth.uid);
+      // Currency and ownership changes deliberately not supported in v0.1.
+      allow update: if owner(hid) && homeOK(request.resource.data)
+        && changedOnly(['name','inviteCode'])
+        && (request.resource.data.inviteCode == resource.data.inviteCode
+          || inviteMatchesAfter(hid, request.resource.data.inviteCode, request.auth.uid));
+
+      match /members/{uid} {
+        allow read: if member(hid);
+        allow create: if self(uid) && memberOK(request.resource.data)
+          && request.resource.data.joinedAt == request.time
+          && getAfter(indexPath(uid, hid)).data.joinedAt == request.time
+          && displayMatches(uid, request.resource.data)
+          && ((request.resource.data.isOwner == true
+              && !exists(homePath(hid))
+              && getAfter(homePath(hid)).data.ownerId == uid
+              && !request.resource.data.keys().hasAny(['joinCode']))
+            || (request.resource.data.isOwner == false
+              && codeOK(request.resource.data.joinCode)
+              && validJoin(hid, request.resource.data.joinCode)));
+        allow update: if self(uid) && member(hid) && memberOK(request.resource.data)
+          && changedOnly(['name','colorHex']) && displayMatches(uid, request.resource.data);
+        allow delete: if canRemove(hid, uid) && !existsAfter(indexPath(uid, hid));
+      }
+      match /inventory/{iid} {
+        allow read, delete: if member(hid);
+        allow create, update: if member(hid)
+          && exact(request.resource.data, ['name','unit','location','batches'])
+          && nameOK(request.resource.data.name)
+          && request.resource.data.unit in ['pcs','g','kg','mL','L','pack','jar']
+          && request.resource.data.location in ['fridge','freezer','pantry']
+          && request.resource.data.batches is list && request.resource.data.batches.size() > 0;
+      }
+      function shoppingOK(d) {
+        return d.keys().hasAll(['name','quantity','unit','addedById','isPurchased','boughtById','purchasedOn','createdAt'])
+          && d.keys().hasOnly(['name','quantity','unit','addedById','isPurchased','boughtById','purchasedOn','createdAt','purchaseExpenseId'])
+          && nameOK(d.name) && positive(d.quantity) && idOK(d.addedById)
+          && d.unit in ['pcs','kg','g','L','pack','bottle','loaf','jar']
+          && d.isPurchased is bool && d.createdAt is timestamp
+          && (d.get('purchaseExpenseId', null) == null || idOK(d.purchaseExpenseId))
+          && ((d.isPurchased && idOK(d.boughtById) && d.purchasedOn is timestamp)
+            || (!d.isPurchased && d.boughtById == null && d.purchasedOn == null
+                && d.get('purchaseExpenseId', null) == null));
+      }
+      match /shoppingItems/{iid} {
+        allow read, delete: if member(hid);
+        // Creator-only recreation preserves authorship. Undo of another user's
+        // deleted item needs an agreed alternative (e.g. soft delete).
+        allow create: if member(hid) && shoppingOK(request.resource.data)
+          && request.resource.data.addedById == request.auth.uid
+          && (!request.resource.data.isPurchased
+              || exists(memberPath(hid, request.resource.data.boughtById)));
+        allow update: if member(hid) && shoppingOK(request.resource.data)
+          && changedOnly(['name','quantity','unit','isPurchased','boughtById','purchasedOn','purchaseExpenseId'])
+          && (request.resource.data.boughtById == resource.data.boughtById
+              || request.resource.data.boughtById == null
+              || exists(memberPath(hid, request.resource.data.boughtById)));
+      }
+      function expenseOK(d) {
+        return exact(d, ['title','amount','paidById','date','category','addedById','participantIds'])
+          && nameOK(d.title) && positive(d.amount) && idOK(d.paidById) && idOK(d.addedById)
+          && d.date is timestamp && d.category in ['groceries','bills','internet','cleaning','other']
+          && d.participantIds is list && d.participantIds.size() > 0
+          && d.participantIds.toSet().size() == d.participantIds.size()
+          && d.paidById in d.participantIds;
+      }
+      match /expenses/{eid} {
+        allow read, delete: if member(hid);
+        allow create: if member(hid) && expenseOK(request.resource.data)
+          && request.resource.data.addedById == request.auth.uid
+          && exists(memberPath(hid, request.resource.data.paidById));
+        allow update: if member(hid) && expenseOK(request.resource.data)
+          && changedOnly(['title','amount','paidById','date','category'])
+          && (request.resource.data.paidById == resource.data.paidById
+              || exists(memberPath(hid, request.resource.data.paidById)));
+      }
+      match /settlements/{sid} {
+        allow read: if member(hid);
+        allow create: if member(hid)
+          && exact(request.resource.data, ['fromId','toId','amount','date'])
+          && idOK(request.resource.data.fromId) && idOK(request.resource.data.toId)
+          && request.resource.data.fromId != request.resource.data.toId
+          && positive(request.resource.data.amount) && request.resource.data.date is timestamp
+          && exists(memberPath(hid, request.resource.data.fromId))
+          && exists(memberPath(hid, request.resource.data.toId));
+        // Existing UI records payments; edits/deletes are not yet agreed.
+        allow update, delete: if false;
+      }
+    }
+    match /recipes/{rid} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+    match /invites/{code} {
+      function inviteOK(d) {
+        return exact(d, ['householdId','createdBy','expiresAt'])
+          && codeOK(code) && idOK(d.householdId) && self(d.createdBy)
+          && d.expiresAt is timestamp && d.expiresAt > request.time
+          && getAfter(homePath(d.householdId)).data.ownerId == request.auth.uid
+          && getAfter(homePath(d.householdId)).data.inviteCode == code;
+      }
+      allow get: if signedIn() && (resource.data.createdBy == request.auth.uid
+        || (resource.data.expiresAt > request.time
+          && get(homePath(resource.data.householdId)).data.inviteCode == code));
+      allow list, update: if false;
+      allow create: if signedIn() && inviteOK(request.resource.data);
+      allow delete: if owner(resource.data.householdId);
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
