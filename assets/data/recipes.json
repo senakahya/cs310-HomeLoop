@@ -1,0 +1,200 @@
+{
+  "recipes": [
+    {
+      "id": "r1",
+      "title": "Yogurt pancakes",
+      "minutes": 20,
+      "servings": 2,
+      "vegetarian": true,
+      "ingredients": [
+        {
+          "name": "Yogurt",
+          "amount": 200,
+          "unit": "g"
+        },
+        {
+          "name": "Milk",
+          "amount": 150,
+          "unit": "mL"
+        },
+        {
+          "name": "Eggs",
+          "amount": 2,
+          "unit": "pcs"
+        },
+        {
+          "name": "Flour",
+          "amount": 150,
+          "unit": "g"
+        },
+        {
+          "name": "Baking powder",
+          "amount": 1,
+          "unit": "tsp"
+        }
+      ],
+      "steps": [
+        "Whisk the yogurt, milk and eggs in a bowl.",
+        "Fold in the flour and baking powder until just combined.",
+        "Cook small ladles of batter in a hot pan, 2 minutes per side.",
+        "Serve warm with honey or fruit."
+      ]
+    },
+    {
+      "id": "r2",
+      "title": "Chicken & rice bowl",
+      "minutes": 35,
+      "servings": 3,
+      "vegetarian": false,
+      "ingredients": [
+        {
+          "name": "Chicken breast",
+          "amount": 400,
+          "unit": "g"
+        },
+        {
+          "name": "Rice",
+          "amount": 200,
+          "unit": "g"
+        },
+        {
+          "name": "Tomato paste",
+          "amount": 1,
+          "unit": "tbsp"
+        }
+      ],
+      "steps": [
+        "Rinse the rice and cook it in salted water.",
+        "Cut the chicken into cubes and brown it in a pan.",
+        "Stir in the tomato paste with a splash of water and simmer for 10 minutes.",
+        "Serve the chicken over the rice."
+      ]
+    },
+    {
+      "id": "r3",
+      "title": "Tomato & egg skillet",
+      "minutes": 15,
+      "servings": 2,
+      "vegetarian": true,
+      "ingredients": [
+        {
+          "name": "Eggs",
+          "amount": 4,
+          "unit": "pcs"
+        },
+        {
+          "name": "Tomato paste",
+          "amount": 1,
+          "unit": "tbsp"
+        },
+        {
+          "name": "Tomatoes",
+          "amount": 2,
+          "unit": "pcs"
+        },
+        {
+          "name": "Bread",
+          "amount": 1,
+          "unit": "loaf"
+        }
+      ],
+      "steps": [
+        "Cook the chopped tomatoes with the tomato paste for 5 minutes.",
+        "Crack in the eggs and stir gently until just set.",
+        "Serve straight from the pan with bread."
+      ]
+    },
+    {
+      "id": "r4",
+      "title": "Creamy rice pudding",
+      "minutes": 40,
+      "servings": 4,
+      "vegetarian": true,
+      "ingredients": [
+        {
+          "name": "Milk",
+          "amount": 1,
+          "unit": "L"
+        },
+        {
+          "name": "Rice",
+          "amount": 100,
+          "unit": "g"
+        },
+        {
+          "name": "Sugar",
+          "amount": 120,
+          "unit": "g"
+        }
+      ],
+      "steps": [
+        "Simmer the rice in a little water until soft.",
+        "Add the milk and cook on low heat for 25 minutes, stirring often.",
+        "Stir in the sugar, pour into bowls and chill."
+      ]
+    },
+    {
+      "id": "r5",
+      "title": "Yogurt-marinated chicken",
+      "minutes": 45,
+      "servings": 3,
+      "vegetarian": false,
+      "ingredients": [
+        {
+          "name": "Chicken breast",
+          "amount": 500,
+          "unit": "g"
+        },
+        {
+          "name": "Yogurt",
+          "amount": 150,
+          "unit": "g"
+        },
+        {
+          "name": "Tomato paste",
+          "amount": 1,
+          "unit": "tbsp"
+        },
+        {
+          "name": "Garlic",
+          "amount": 2,
+          "unit": "cloves"
+        }
+      ],
+      "steps": [
+        "Mix the yogurt, tomato paste and crushed garlic.",
+        "Coat the chicken and leave it for 20 minutes.",
+        "Bake at 200 °C for 25 minutes."
+      ]
+    },
+    {
+      "id": "r6",
+      "title": "Overnight oats",
+      "minutes": 10,
+      "servings": 2,
+      "vegetarian": true,
+      "ingredients": [
+        {
+          "name": "Milk",
+          "amount": 200,
+          "unit": "mL"
+        },
+        {
+          "name": "Yogurt",
+          "amount": 100,
+          "unit": "g"
+        },
+        {
+          "name": "Oats",
+          "amount": 100,
+          "unit": "g"
+        }
+      ],
+      "steps": [
+        "Mix the oats, milk and yogurt in a jar.",
+        "Leave in the fridge overnight.",
+        "Top with fruit in the morning."
+      ]
+    }
+  ]
+}
