@@ -21,7 +21,6 @@ extension ExpenseCategoryX on ExpenseCategory {
 }
 
 /// A shared purchase or bill. It is always split equally between all members.
-/// A shared purchase or bill. It is always split equally between all members.
 class Expense {
   final String id;
   String title;
