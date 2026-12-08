@@ -1,10 +1,14 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
 import '../../data/home_store.dart';
 import '../../data/recipe_assistant.dart';
 import '../../models/recipe.dart';
+import '../../providers/recipe_provider.dart';
 import '../../routes/app_routes.dart';
+import '../../services/recipe_repository.dart' show RecipeLoadException;
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_text_styles.dart';
@@ -26,6 +30,8 @@ class _ChatMessage {
 }
 
 /// S20 · Recipe ideas – chat with the recipe assistant.
+/// The recipes come from the Firestore catalog through [RecipeProvider].
+/// While the catalog loads, is empty or fails, a matching state is shown.
 /// Food that expires soon is used first. When the assistant cannot be
 /// reached, the "unavailable" state S20·a is shown instead.
 class RecipeIdeasScreen extends StatefulWidget {
@@ -54,7 +60,39 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
   @override
   void initState() {
     super.initState();
-    _loadWelcome();
+    // context.read is not allowed inside initState itself, so start after
+    // the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  Future<void> _start() async {
+    final catalog = context.read<RecipeProvider>();
+    await catalog.ensureLoaded();
+    if (!mounted) return;
+    if (catalog.status == RecipeStatus.ready && catalog.recipes.isNotEmpty) {
+      await _loadWelcome();
+    }
+  }
+
+  Future<void> _retryCatalog() async {
+    await context.read<RecipeProvider>().load();
+    if (!mounted) return;
+    final catalog = context.read<RecipeProvider>();
+    if (catalog.status == RecipeStatus.ready && catalog.recipes.isNotEmpty) {
+      await _loadWelcome();
+    }
+  }
+
+  /// Demo only (debug builds): writes the sample recipes to Firestore.
+  Future<void> _importDemoRecipes() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final count = await context.read<RecipeProvider>().importDemoRecipes();
+      messenger.showSnackBar(SnackBar(content: Text('$count demo recipes saved to Firestore')));
+      if (mounted) await _loadWelcome();
+    } on RecipeLoadException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   @override
@@ -73,7 +111,7 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
       _unavailable = false;
     });
     try {
-      final reply = await _assistant.welcome();
+      final reply = await _assistant.welcome(context.read<RecipeProvider>().recipes);
       if (!mounted) return;
       setState(() {
         _messages
@@ -97,7 +135,11 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
     });
     _scrollToEnd();
     try {
-      final reply = await _assistant.ask(question, alreadyShown: _shownIds);
+      final reply = await _assistant.ask(
+        question,
+        context.read<RecipeProvider>().recipes,
+        alreadyShown: _shownIds,
+      );
       if (!mounted) return;
       setState(() => _messages.add(_ChatMessage(fromUser: false, text: reply.message, recipes: reply.recipes)));
     } on RecipeAssistantUnavailable {
@@ -135,6 +177,8 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final catalog = context.watch<RecipeProvider>();
+    final catalogReady = catalog.status == RecipeStatus.ready && catalog.recipes.isNotEmpty;
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -147,8 +191,19 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
                   PopupMenuButton<String>(
                     tooltip: 'Demo options',
                     icon: const Icon(Icons.more_vert_rounded),
-                    onSelected: (_) => _toggleOffline(),
+                    onSelected: (value) {
+                      if (value == 'import') {
+                        _importDemoRecipes();
+                      } else {
+                        _toggleOffline();
+                      }
+                    },
                     itemBuilder: (context) => [
+                      if (kDebugMode)
+                        const PopupMenuItem(
+                          value: 'import',
+                          child: Text('Demo: load sample recipes'),
+                        ),
                       PopupMenuItem(
                         value: 'offline',
                         child: Text(_assistant.simulateOffline
@@ -169,7 +224,13 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
                   children: [
                     _KitchenContext(store: _store),
                     const SizedBox(height: AppSpacing.md),
-                    if (_unavailable)
+                    if (!catalogReady)
+                      _CatalogState(
+                        catalog: catalog,
+                        onRetry: _retryCatalog,
+                        onImportDemo: kDebugMode ? _importDemoRecipes : null,
+                      )
+                    else if (_unavailable)
                       _UnavailableState(store: _store, onRetry: _loadWelcome) // S20·a
                     else ...[
                       for (final m in _messages) ...[
@@ -189,12 +250,81 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
             ),
             _Composer(
               controller: _input,
-              enabled: !_unavailable && !_thinking,
+              enabled: catalogReady && !_unavailable && !_thinking,
               prompts: _quickPrompts,
               onSend: _send,
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Loading, error and empty states of the recipe catalog.
+class _CatalogState extends StatelessWidget {
+  final RecipeProvider catalog;
+  final VoidCallback onRetry;
+  final VoidCallback? onImportDemo;
+
+  const _CatalogState({required this.catalog, required this.onRetry, this.onImportDemo});
+
+  @override
+  Widget build(BuildContext context) {
+    if (catalog.status == RecipeStatus.idle || catalog.status == RecipeStatus.loading) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 64),
+        child: Column(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: AppSpacing.md),
+            Text('Loading recipes…', style: AppTextStyles.bodyMuted),
+          ],
+        ),
+      );
+    }
+    final failed = catalog.status == RecipeStatus.error;
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: failed ? AppColors.redSoft : AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Icon(
+              failed ? Icons.cloud_off_rounded : Icons.menu_book_outlined,
+              size: 30,
+              color: failed ? AppColors.red : AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            failed ? 'Recipes could not be loaded' : 'No recipes yet',
+            style: AppTextStyles.title.copyWith(fontSize: 18),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            failed
+                ? (catalog.error ?? 'Please try again.')
+                : 'The recipe catalog is empty. Recipes appear here as soon as they are added.',
+            style: AppTextStyles.bodyMuted,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          AppButton(label: 'Try again', icon: Icons.refresh_rounded, onPressed: onRetry, expand: false),
+          if (!failed && onImportDemo != null) ...[
+            const SizedBox(height: AppSpacing.sm),
+            TextButton(
+              onPressed: catalog.isImporting ? null : onImportDemo,
+              child: Text(catalog.isImporting ? 'Saving demo recipes…' : 'Demo: load sample recipes'),
+            ),
+          ],
+        ],
       ),
     );
   }
