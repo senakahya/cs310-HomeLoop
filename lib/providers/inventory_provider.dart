@@ -76,6 +76,11 @@ class InventoryProvider extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- loading
+  /// Tells the provider which household it works for. Called by the household
+  /// provider (ChangeNotifierProxyProvider in main.dart) whenever the signed-in
+  /// user or the selected household changes. null = no household yet.
+  void bind({required String? householdId}) => setHousehold(householdId);
+
   /// Starts listening to the inventory of the selected household.
   /// Called again when the user switches household; null = no household.
   void setHousehold(String? householdId) {
@@ -167,8 +172,7 @@ class InventoryProvider extends ChangeNotifier {
       if (item.name.toLowerCase() == name.toLowerCase() &&
           item.location == location &&
           item.unit == unit) {
-        final updated = item.copy()..batches.add(batch);
-        await _repository.saveItem(householdId, updated);
+        await _repository.addBatch(householdId, item, batch);
         return;
       }
     }
@@ -192,18 +196,16 @@ class InventoryProvider extends ChangeNotifier {
     required StorageLocation location,
     DateTime? expiry,
   }) async {
-    final householdId = _requireHousehold;
-    final updated = item.copy()
-      ..name = name
-      ..unit = unit
-      ..location = location;
-    for (final b in updated.batches) {
-      if (b.id == batch.id) {
-        b.quantity = quantity;
-        b.expiry = expiry;
-      }
-    }
-    await _repository.saveItem(householdId, updated);
+    await _repository.updateBatch(
+      _requireHousehold,
+      itemId: item.id,
+      batchId: batch.id,
+      name: name,
+      unit: unit,
+      location: location,
+      quantity: quantity,
+      expiry: expiry,
+    );
   }
 
   /// S11 swipe-to-remove. Returns a copy that can be passed to [restoreItem].
@@ -222,19 +224,8 @@ class InventoryProvider extends ChangeNotifier {
   /// S14: reduces a batch after food is consumed or discarded.
   /// An empty batch is removed; when no batch is left the product is deleted.
   /// Returns true if the whole product is used up.
-  Future<bool> useStock(InventoryItem item, InventoryBatch batch, double amount) async {
-    final householdId = _requireHousehold;
-    final updated = item.copy();
-    for (final b in updated.batches) {
-      if (b.id == batch.id) b.quantity = b.quantity - amount;
-    }
-    updated.batches.removeWhere((b) => b.quantity <= 0.0001);
-    if (updated.batches.isEmpty) {
-      await _repository.deleteItem(householdId, item.id);
-      return true;
-    }
-    await _repository.saveItem(householdId, updated);
-    return false;
+  Future<bool> useStock(InventoryItem item, InventoryBatch batch, double amount) {
+    return _repository.useStock(_requireHousehold, item.id, batch.id, amount);
   }
 
   @override
