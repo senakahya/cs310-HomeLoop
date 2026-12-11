@@ -1,0 +1,246 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../data/formatters.dart';
+import '../models/inventory_item.dart';
+import '../services/inventory_filter_prefs.dart';
+import '../services/inventory_repository.dart';
+
+/// Shared state of the kitchen inventory (S11–S14).
+///
+/// Data flow: Firestore → InventoryRepository.watchItems (stream of
+/// InventoryItem objects) → this provider → screens (context.watch).
+/// A change saved on one screen or by another member arrives through the
+/// stream, so every screen that watches this provider rebuilds by itself.
+class InventoryProvider extends ChangeNotifier {
+  InventoryProvider({
+    InventoryRepository? repository,
+    InventoryFilterPrefs? filterPrefs,
+  })  : _repository = repository ?? InventoryRepository(),
+        _filterPrefs = filterPrefs ?? InventoryFilterPrefs() {
+    _loadFilter();
+  }
+
+  final InventoryRepository _repository;
+  final InventoryFilterPrefs _filterPrefs;
+  StreamSubscription<List<InventoryItem>>? _subscription;
+
+  String? _householdId;
+  List<InventoryItem> _items = [];
+  bool _isLoading = false;
+  String? _error;
+  StorageLocation? _filter;
+  bool _disposed = false;
+
+  // ------------------------------------------------------------------ state
+  String? get householdId => _householdId;
+  bool get hasHousehold => _householdId != null;
+  bool get isLoading => _isLoading;
+
+  /// A message for the error state, or null when loading worked.
+  String? get error => _error;
+
+  List<InventoryItem> get items => List.unmodifiable(_items);
+
+  /// Location filter of S11, saved with SharedPreferences. null = All.
+  StorageLocation? get filter => _filter;
+
+  /// Sorted by the soonest expiry date; items without a date go last.
+  List<InventoryItem> get inventorySorted {
+    final list = List<InventoryItem>.from(_items);
+    list.sort((a, b) {
+      final ea = a.nextExpiry;
+      final eb = b.nextExpiry;
+      if (ea == null && eb == null) return a.name.compareTo(b.name);
+      if (ea == null) return 1;
+      if (eb == null) return -1;
+      return ea.compareTo(eb);
+    });
+    return list;
+  }
+
+  /// Products whose next batch expires in 3 days or less (used by Home and Recipes).
+  List<InventoryItem> get expiringSoon {
+    return inventorySorted.where((i) {
+      final e = i.nextExpiry;
+      return e != null && Fmt.daysFromToday(e) <= 3;
+    }).toList();
+  }
+
+  InventoryItem? inventoryById(String id) {
+    for (final item in _items) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- loading
+  /// Starts listening to the inventory of the selected household.
+  /// Called again when the user switches household; null = no household.
+  void setHousehold(String? householdId) {
+    if (householdId == _householdId && _subscription != null) return;
+    _householdId = householdId;
+    _subscription?.cancel();
+    _subscription = null;
+    _items = [];
+    _error = null;
+
+    if (householdId == null) {
+      _isLoading = false;
+      notifyListeners();
+      return;
+    }
+
+    _isLoading = true;
+    notifyListeners();
+    _subscription = _repository.watchItems(householdId).listen(
+      (items) {
+        _items = items;
+        _isLoading = false;
+        _error = null;
+        notifyListeners();
+      },
+      onError: (Object e) {
+        _isLoading = false;
+        _error = 'Could not load the inventory. Check your connection and try again.';
+        debugPrint('InventoryProvider: $e');
+        notifyListeners();
+      },
+    );
+  }
+
+  /// "Try again" button of the error state.
+  void retry() {
+    final id = _householdId;
+    _subscription?.cancel();
+    _subscription = null;
+    _householdId = null;
+    setHousehold(id);
+  }
+
+  // ----------------------------------------------------------------- filter
+  Future<void> _loadFilter() async {
+    try {
+      final saved = await _filterPrefs.load();
+      if (_disposed) return;
+      _filter = saved;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('InventoryProvider: could not read the saved filter: $e');
+    }
+  }
+
+  Future<void> setFilter(StorageLocation? filter) async {
+    _filter = filter;
+    notifyListeners();
+    try {
+      await _filterPrefs.save(filter);
+    } catch (e) {
+      debugPrint('InventoryProvider: could not save the filter: $e');
+    }
+  }
+
+  // ------------------------------------------------------------------- CRUD
+  String get _requireHousehold {
+    final id = _householdId;
+    if (id == null) throw StateError('No household selected');
+    return id;
+  }
+
+  /// S12 add: if the same product already exists in the same place with the
+  /// same unit, the new package becomes a new batch of that product.
+  Future<void> addFood({
+    required String name,
+    required double quantity,
+    required String unit,
+    required StorageLocation location,
+    DateTime? expiry,
+  }) async {
+    final householdId = _requireHousehold;
+    final batch = InventoryBatch(
+      id: _repository.newBatchId(householdId),
+      quantity: quantity,
+      expiry: expiry,
+    );
+    for (final item in _items) {
+      if (item.name.toLowerCase() == name.toLowerCase() &&
+          item.location == location &&
+          item.unit == unit) {
+        final updated = item.copy()..batches.add(batch);
+        await _repository.saveItem(householdId, updated);
+        return;
+      }
+    }
+    final item = InventoryItem(
+      id: _repository.newItemId(householdId),
+      name: name,
+      unit: unit,
+      location: location,
+      batches: [batch],
+    );
+    await _repository.saveItem(householdId, item);
+  }
+
+  /// S12 edit: changes the product details and one of its batches.
+  Future<void> updateFood({
+    required InventoryItem item,
+    required InventoryBatch batch,
+    required String name,
+    required double quantity,
+    required String unit,
+    required StorageLocation location,
+    DateTime? expiry,
+  }) async {
+    final householdId = _requireHousehold;
+    final updated = item.copy()
+      ..name = name
+      ..unit = unit
+      ..location = location;
+    for (final b in updated.batches) {
+      if (b.id == batch.id) {
+        b.quantity = quantity;
+        b.expiry = expiry;
+      }
+    }
+    await _repository.saveItem(householdId, updated);
+  }
+
+  /// S11 swipe-to-remove. Returns a copy that can be passed to [restoreItem].
+  Future<InventoryItem> removeItem(InventoryItem item) async {
+    final householdId = _requireHousehold;
+    final backup = item.copy();
+    await _repository.deleteItem(householdId, item.id);
+    return backup;
+  }
+
+  /// "Undo" after a remove: writes the same document back.
+  Future<void> restoreItem(InventoryItem item) async {
+    await _repository.saveItem(_requireHousehold, item);
+  }
+
+  /// S14: reduces a batch after food is consumed or discarded.
+  /// An empty batch is removed; when no batch is left the product is deleted.
+  /// Returns true if the whole product is used up.
+  Future<bool> useStock(InventoryItem item, InventoryBatch batch, double amount) async {
+    final householdId = _requireHousehold;
+    final updated = item.copy();
+    for (final b in updated.batches) {
+      if (b.id == batch.id) b.quantity = b.quantity - amount;
+    }
+    updated.batches.removeWhere((b) => b.quantity <= 0.0001);
+    if (updated.batches.isEmpty) {
+      await _repository.deleteItem(householdId, item.id);
+      return true;
+    }
+    await _repository.saveItem(householdId, updated);
+    return false;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _subscription?.cancel();
+    super.dispose();
+  }
+}
