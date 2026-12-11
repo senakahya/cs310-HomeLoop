@@ -12,11 +12,14 @@ class ExpenseRepositoryException implements Exception {
   String toString() => message;
 }
 
-/// All Firestore access for expenses lives here (S15–S17).
+/// All Firestore access for expenses (S15–S17) and settlements (S18–S19)
+/// lives here.
 /// Widgets never call Firestore directly: they go through ExpenseProvider,
 /// which uses this repository.
 ///
-/// Data layout: households/{householdId}/expenses/{expenseId}
+/// Data layout:
+///   households/{householdId}/expenses/{expenseId}
+///   households/{householdId}/settlements/{settlementId}
 class ExpenseRepository {
   ExpenseRepository({FirebaseFirestore? firestore})
       : _db = firestore ?? FirebaseFirestore.instance;
@@ -25,6 +28,9 @@ class ExpenseRepository {
 
   CollectionReference<Map<String, dynamic>> _expenses(String householdId) =>
       _db.collection('households').doc(householdId).collection('expenses');
+
+  CollectionReference<Map<String, dynamic>> _settlements(String householdId) =>
+      _db.collection('households').doc(householdId).collection('settlements');
 
   /// READ – a live list of the household's expenses, newest first.
   /// The stream sends a new list every time any member adds, edits or
@@ -85,6 +91,46 @@ class ExpenseRepository {
     }
   }
 
+  // ---------------------------------------------------------------------
+  // Settlements: payments made outside the app (cash, bank transfer).
+  // HomeLoop only records them; balances are then computed from
+  // expenses minus settlements.
+  // ---------------------------------------------------------------------
+
+  /// READ – a live list of the household's recorded payments, newest first
+  /// (used by Balances, S18). Updates automatically like [watchExpenses].
+  Stream<List<Settlement>> watchSettlements(String householdId) {
+    return _settlements(householdId)
+        .orderBy('date', descending: true)
+        .snapshots()
+        .map((snapshot) => snapshot.docs
+            .map((doc) => Settlement.fromMap(doc.id, doc.data()))
+            .toList());
+  }
+
+  /// CREATE – records a payment from one member to another (Record payment,
+  /// S19) and returns its new id.
+  Future<String> addSettlement(String householdId, Settlement settlement) async {
+    try {
+      final ref = await _settlements(householdId).add({
+        ...settlement.toMap(),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return ref.id;
+    } on FirebaseException catch (e) {
+      throw ExpenseRepositoryException(_friendly(e, 'record the payment'));
+    }
+  }
+
+  /// DELETE – removes a payment that was recorded by mistake.
+  Future<void> deleteSettlement(String householdId, String settlementId) async {
+    try {
+      await _settlements(householdId).doc(settlementId).delete();
+    } on FirebaseException catch (e) {
+      throw ExpenseRepositoryException(_friendly(e, 'delete the payment'));
+    }
+  }
+
   /// Turns a Firestore error code into a short message for the user.
   String _friendly(FirebaseException e, String action) {
     switch (e.code) {
@@ -93,7 +139,7 @@ class ExpenseRepository {
       case 'unavailable':
         return 'No connection. Could not $action, please try again.';
       case 'not-found':
-        return 'This expense no longer exists.';
+        return 'This record no longer exists.';
       default:
         return 'Could not $action. Please try again.';
     }
