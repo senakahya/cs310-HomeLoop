@@ -1,0 +1,26 @@
+
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "homeloop-47cad",
+          "appId": "1:501030282623:android:cf567d4b8be68050c0e64a",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "homeloop-47cad",
+          "configurations": {
+            "android": "1:501030282623:android:cf567d4b8be68050c0e64a",
+            "web": "1:501030282623:web:74a89a0eb6118006c0e64a"
+          }
+        }
+      }
+    }
+  }
+}
