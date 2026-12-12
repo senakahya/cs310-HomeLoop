@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../providers/household_provider.dart';
+import '../data/home_store.dart';
 import '../routes/app_routes.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text_styles.dart';
@@ -10,7 +9,7 @@ import '../theme/app_text_styles.dart';
 class HouseholdSwitcher extends StatelessWidget {
   const HouseholdSwitcher({super.key});
 
-  Future<void> _select(BuildContext context, String value) async {
+  void _select(BuildContext context, String value) {
     // Undo actions belong to the home in which they were created.
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
@@ -20,21 +19,18 @@ class HouseholdSwitcher extends StatelessWidget {
       Navigator.of(context).pushNamed(value);
       return;
     }
-    final store = context.read<HouseholdProvider>();
-    if (value == store.householdId) return;
-    if (await store.switchHousehold(value) && context.mounted) {
+    final store = HomeStore.instance;
+    if (value == store.household?.inviteCode) return;
+    if (store.switchHousehold(value)) {
       // Reset tab selections and the previous household's navigation history.
       Navigator.of(context)
           .pushNamedAndRemoveUntil(AppRoutes.main, (route) => false);
-    } else if (context.mounted && store.actionError != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(store.actionError!)));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<HouseholdProvider>();
+    final store = HomeStore.instance;
     return Material(
       color: AppColors.surface,
       shape: const StadiumBorder(side: BorderSide(color: AppColors.line)),
@@ -85,7 +81,7 @@ class HouseholdSwitcher extends StatelessWidget {
               ),
               for (final household in store.households)
                 CheckedPopupMenuItem<String>(
-                  value: household.id,
+                  value: household.inviteCode,
                   checked: household == store.household,
                   child: Text(household.name),
                 ),

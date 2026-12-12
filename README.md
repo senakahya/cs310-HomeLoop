@@ -19,7 +19,7 @@ Once the core workflow works reliably, we plan to add receipt scanning, expiry r
 ### Core Features
 
 - **Households and accounts**
-  - Sign in, create a household or join using an invitation code.
+  - Sign in, create a household or join using a 6-digit invitation code.
   - Let the household creator manage membership and select the household currency.
 
 - **Shared shopping list**
@@ -151,37 +151,7 @@ All members will contribute to integration testing, code review and documentatio
 - On S07, **Leave household** opens a confirmation explaining the loss of access to shopping, inventory and expenses. Cancel keeps the user in the household; confirming switches to another joined household, or opens household setup when none remain. The confirmation names that destination. Navigation history is cleared while the user stays signed in. Past expenses and open balances remain in household history; leaving does not settle or erase them. Rejoining with the home's invite code restores access to its data.
 - Profile is also available from household setup so users can sign out after leaving.
 
-Household management now uses Firestore through `HouseholdRepository` and
-`HouseholdProvider`, following the shared schema in `docs/firestore_schema.md`.
-Invitation codes are high-entropy tokens rather than the Step 2 six-digit codes.
-The owner can refresh an invitation; it expires after 30 days.
-
-The current security policy prevents an owner from leaving or transferring
-ownership. S07 explains this and disables owner departure. Ordinary members can
-leave, and owners can remove ordinary members. Membership and the user's private
-household index are removed together; historical records remain untouched.
-
-### Step 3 household integration status
-
-Sena's screens S03, S04, S05 and S07 use the shared HouseholdProvider,
-with loading, empty and error states, awaited actions and success/error feedback.
-Household selection is saved in the private user's `activeHouseholdId` field.
-The session bridge consumes Zişan's AuthProvider, and logout or household changes
-clear old data and navigation, including stale Undo actions. The existing
-AuthProvider registration in main.dart is preserved.
-
-**Auth UI integration:** AuthService, AuthProvider and UserRepository are now
-available on main. The existing login/signup screens still contain their Step 2
-form-validation behavior and must be connected to AuthProvider.signIn/signUp by
-the auth owner. Households use the actual authenticated UID and require an
-existing valid `users/{uid}` profile. No demo identity is substituted.
-
-Other teams' shopping, inventory, expense and recipe screens remain their Step 2
-implementations at this integration point. A temporary `HomeStore.syncHouseholds` adapter
-supplies real household metadata and empty per-household lists, without injecting
-sample records. Those modules' persistence remains with their respective owners.
-See [household integration notes](docs/household_integration.md) for the Provider
-interface, Firestore paths, rules tests and the remaining team integration work.
+These flows currently use in-memory demo data; authentication and persistent membership changes are planned for the Firebase integration.
 
 ### Launch the app
 

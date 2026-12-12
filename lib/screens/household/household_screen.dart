@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 
-import '../../providers/household_provider.dart';
+import '../../data/home_store.dart';
 import '../../models/member.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
@@ -20,7 +19,7 @@ class HouseholdScreen extends StatelessWidget {
   const HouseholdScreen({super.key});
 
   Future<void> _rename(BuildContext context) async {
-    final store = context.read<HouseholdProvider>();
+    final store = HomeStore.instance;
     var name = store.household?.name ?? '';
     final newName = await showDialog<String>(
       context: context,
@@ -45,38 +44,37 @@ class HouseholdScreen extends StatelessWidget {
         ],
       ),
     );
-    if (newName != null && newName.isNotEmpty) {
-      final ok = await store.renameHousehold(newName);
-      if (!ok && context.mounted) _showError(context, store);
-    }
-  }
-
-  void _showError(BuildContext context, HouseholdProvider store) {
-    ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(store.actionError ?? 'Please try again.')));
+    if (newName != null && newName.isNotEmpty) store.renameHousehold(newName);
   }
 
   /// S07·a – confirmation before removing a member.
   Future<void> _removeMember(BuildContext context, Member member) async {
-    final store = context.read<HouseholdProvider>();
+    final store = HomeStore.instance;
+    final balance = store.balances[member.id] ?? 0;
+    final balanceText = balance.abs() >= 0.01
+        ? ' and open balance (${store.currency}${balance.abs().toStringAsFixed(0)})'
+        : '';
     final confirmed = await showConfirmDialog(
       context,
       title: 'Remove ${member.name}?',
       message:
           "${member.name} will lose access to ${store.household?.name ?? 'the household'}'s "
-          'shopping list, inventory and expenses. Their past expenses and open balances stay in the history.',
+          'shopping list, inventory and expenses. Their past expenses$balanceText stay in the history.',
       confirmLabel: 'Remove',
       danger: true,
       icon: Icons.person_remove_outlined,
     );
     if (confirmed) {
-      final ok = await store.removeMember(member.id);
-      if (!ok && context.mounted) _showError(context, store);
+      store.removeMember(member.id);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${member.name} was removed')));
+      }
     }
   }
 
   Future<void> _leave(BuildContext context) async {
-    final store = context.read<HouseholdProvider>();
+    final store = HomeStore.instance;
     final others = store.households.where((h) => h != store.household).toList();
     final destination = others.isEmpty
         ? 'return to household setup to create or join a household'
@@ -95,12 +93,7 @@ class HouseholdScreen extends StatelessWidget {
       icon: Icons.logout_rounded,
     );
     if (confirmed && context.mounted) {
-      final ok = await store.leaveHousehold();
-      if (!context.mounted) return;
-      if (!ok) {
-        _showError(context, store);
-        return;
-      }
+      store.leaveHousehold();
       Navigator.of(context).pushNamedAndRemoveUntil(
           store.household == null ? AppRoutes.chooseHousehold : AppRoutes.main,
           (route) => false);
@@ -109,14 +102,14 @@ class HouseholdScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = context.watch<HouseholdProvider>();
+    final store = HomeStore.instance;
     return Scaffold(
       body: SafeArea(
         child: ListenableBuilder(
           listenable: store,
           builder: (context, _) {
             final household = store.household;
-            final isOwner = store.isOwner;
+            final isOwner = store.currentUser.isOwner;
             return ListView(
               padding:
                   const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
@@ -142,7 +135,7 @@ class HouseholdScreen extends StatelessWidget {
                                     .copyWith(fontSize: 16)),
                             const SizedBox(height: 2),
                             Text(
-                              '${household?.currencyCode ?? ''} (${household?.currencySymbol ?? ''}) · ${store.members.length} members',
+                              '${household?.currencyCode ?? ''} (${store.currency}) · ${store.members.length} members',
                               style: AppTextStyles.caption,
                             ),
                           ],
@@ -151,8 +144,7 @@ class HouseholdScreen extends StatelessWidget {
                       if (isOwner)
                         IconButton(
                           tooltip: 'Rename',
-                          onPressed:
-                              store.isBusy ? null : () => _rename(context),
+                          onPressed: () => _rename(context),
                           icon: const Icon(Icons.edit_outlined, size: 20),
                         ),
                     ],
@@ -160,46 +152,18 @@ class HouseholdScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 _InviteCard(code: household?.inviteCode ?? '------'),
-                if (isOwner)
-                  TextButton.icon(
-                    onPressed: store.isBusy
-                        ? null
-                        : () async {
-                            final ok = await store.refreshInvite();
-                            if (!ok && context.mounted) {
-                              _showError(context, store);
-                            }
-                          },
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Refresh invite code'),
-                  ),
                 const SectionHeader(title: 'Members'),
                 AppCard(
                   padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
                   child: Column(
                     children: [
-                      if (store.membersLoading)
-                        const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: CircularProgressIndicator()),
-                      if (store.membersError != null) ...[
-                        Text(store.membersError!,
-                            style: AppTextStyles.bodyMuted),
-                        TextButton(
-                            onPressed: store.retryMembers,
-                            child: const Text('Retry')),
-                      ] else if (!store.membersLoading && store.members.isEmpty)
-                        const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Text('No members to show yet.')),
                       for (int i = 0; i < store.members.length; i++) ...[
                         if (i > 0) const RowDivider(),
                         _MemberRow(
                           member: store.members[i],
                           isYou: store.members[i].id == store.currentUserId,
                           canRemove: isOwner &&
-                              !store.isBusy &&
                               store.members[i].id != store.currentUserId,
                           onRemove: () =>
                               _removeMember(context, store.members[i]),
@@ -215,11 +179,9 @@ class HouseholdScreen extends StatelessWidget {
                       style: AppTextStyles.caption),
                 ),
                 const SizedBox(height: AppSpacing.xxl),
-                Text(
-                  isOwner
-                      ? 'The household owner cannot leave under the current household policy.'
-                      : 'Leaving removes your access to this household. Your account '
-                          'stays signed in, and past expenses and open balances are kept.',
+                const Text(
+                  'Leaving removes your access to this household. Your account '
+                  'stays signed in, and past expenses and open balances are kept.',
                   style: AppTextStyles.caption,
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -227,8 +189,7 @@ class HouseholdScreen extends StatelessWidget {
                   label: 'Leave household',
                   icon: Icons.door_front_door_outlined,
                   style: AppButtonStyle.dangerSoft,
-                  onPressed:
-                      store.isBusy || isOwner ? null : () => _leave(context),
+                  onPressed: () => _leave(context),
                 ),
                 const SizedBox(height: AppSpacing.xxl),
               ],
@@ -246,6 +207,9 @@ class _InviteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pretty = code.length == 6
+        ? '${code.substring(0, 3)} ${code.substring(3)}'
+        : code;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
@@ -261,10 +225,10 @@ class _InviteCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: SelectableText(
-                  code,
-                  style: AppTextStyles.bodyStrong.copyWith(
-                      color: Colors.white, fontSize: 16, letterSpacing: 1),
+                child: Text(
+                  pretty,
+                  style: AppTextStyles.amount.copyWith(
+                      color: Colors.white, fontSize: 28, letterSpacing: 3),
                 ),
               ),
               IconButton.filled(
@@ -284,7 +248,7 @@ class _InviteCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Share the full code to invite a housemate. It expires after 30 days; the owner can refresh it.',
+            'Anyone with this code can join your household.',
             style: AppTextStyles.caption.copyWith(color: AppColors.whiteMuted),
           ),
         ],

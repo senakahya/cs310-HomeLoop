@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../../providers/household_provider.dart';
+import '../../data/home_store.dart';
 import '../../models/household.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_spacing.dart';
@@ -32,23 +31,15 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
     super.dispose();
   }
 
-  Future<void> _create() async {
+  void _create() {
     if (!_formKey.currentState!.validate()) return;
-    final homes = context.read<HouseholdProvider>();
-    final ok = await homes.createHousehold(_name.text.trim(), _currency);
-    if (!mounted) return;
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(homes.actionError ?? 'Please try again.')));
-      return;
-    }
+    HomeStore.instance.createHousehold(_name.text.trim(), _currency);
     Navigator.of(context)
         .pushNamedAndRemoveUntil(AppRoutes.main, (route) => false);
   }
 
   @override
   Widget build(BuildContext context) {
-    final homes = context.watch<HouseholdProvider>();
     return Scaffold(
       body: SafeArea(
         child: Form(
@@ -106,16 +97,13 @@ class _CreateHouseholdScreenState extends State<CreateHouseholdScreen> {
             child: AppButton(
               label: 'Cancel',
               style: AppButtonStyle.secondary,
-              onPressed:
-                  homes.isBusy ? null : () => Navigator.of(context).pop(),
+              onPressed: () => Navigator.of(context).pop(),
             ),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
               flex: 2,
-              child: AppButton(
-                  label: homes.isBusy ? 'Creating…' : 'Create household',
-                  onPressed: homes.isBusy ? null : _create)),
+              child: AppButton(label: 'Create household', onPressed: _create)),
         ],
       ),
     );

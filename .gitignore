@@ -40,8 +40,3 @@ app.*.map.json
 
 # Local secrets
 .env
-
-# Local rules-test dependencies and emulator output
-node_modules/
-.firebase/
-*-debug.log

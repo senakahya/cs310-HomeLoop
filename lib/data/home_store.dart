@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 
 import '../models/expense.dart';
 import '../models/household.dart';
-import '../models/household_account.dart';
 import '../models/inventory_item.dart';
 import '../models/member.dart';
 import '../models/shopping_item.dart';
@@ -29,9 +28,8 @@ class HomeStore extends ChangeNotifier {
   String _id(String prefix) => '$prefix${_nextId++}';
 
   // ---------------------------------------------------------------- members
-  String currentUserId = 'sena';
-  Member _account = const Member(id: 'sena', name: 'Sena', colorHex: 'E07A5F');
-  String? _liveUid;
+  final String currentUserId = 'sena';
+  static const _account = Member(id: 'sena', name: 'Sena', colorHex: 'E07A5F');
   final Map<String, _HouseholdData> _householdData = {};
   final Set<String> _joinedCodes = {};
   _HouseholdData? _activeData;
@@ -46,40 +44,9 @@ class HomeStore extends ChangeNotifier {
       members.firstWhere((member) => member.id == currentUserId,
           orElse: () => _account);
 
-  /// Temporary bridge until the other feature owners migrate their screens.
-  /// Live sessions receive the real identity/metadata, never demo records.
-  void syncHouseholds(String? uid, HouseholdAccount? account,
-      List<Household> homes, Household? active, List<Member> roster) {
-    if (_liveUid != uid || _liveUid == null) _householdData.clear();
-    _liveUid = uid;
-    currentUserId = uid ?? '';
-    _account = Member(
-        id: currentUserId,
-        name: account?.name ?? '',
-        colorHex: account?.colorHex ?? '9DA49F');
-    _joinedCodes
-      ..clear()
-      ..addAll(homes.map((home) => home.id));
-    for (final home in homes) {
-      final data =
-          _householdData.putIfAbsent(home.id, () => _HouseholdData(home));
-      data.household = home;
-    }
-    _activeData = active == null ? null : _householdData[active.id];
-    if (_activeData != null) {
-      _activeData!.members
-        ..clear()
-        ..addAll(roster);
-    }
-    notifyListeners();
-  }
-
   /// Resets only the in-memory prototype, so tests start with one demo home.
   @visibleForTesting
   void resetDemo() {
-    _liveUid = null;
-    currentUserId = 'sena';
-    _account = const Member(id: 'sena', name: 'Sena', colorHex: 'E07A5F');
     _householdData.clear();
     _joinedCodes.clear();
     _activeData = null;
@@ -613,7 +580,7 @@ class HomeStore extends ChangeNotifier {
 /// Data stays with its household when switching or leaving. Leaving changes
 /// membership, not historical expenses or balances; rejoining restores access.
 class _HouseholdData {
-  Household household;
+  final Household household;
   final List<Member> members = [];
   final List<ShoppingItem> shoppingItems = [];
   final List<InventoryItem> inventory = [];
