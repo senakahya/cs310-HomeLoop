@@ -1,9 +1,12 @@
 
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:provider/provider.dart';
 
 import 'firebase_options.dart';
+import 'providers/auth_provider.dart';
 import 'routes/app_routes.dart';
+import 'services/auth_service.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
@@ -13,7 +16,17 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  runApp(const HomeLoopApp());
+  runApp(
+    MultiProvider(
+      // Shared app state (Step 3). Each module adds its own provider here,
+      // one line per module. AuthProvider stays first because the others
+      // need the signed-in user's ID.
+      providers: [
+        ChangeNotifierProvider(create: (_) => AuthProvider(AuthService())),
+      ],
+      child: const HomeLoopApp(),
+    ),
+  );
 }
 
 class HomeLoopApp extends StatelessWidget {
