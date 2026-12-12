@@ -93,14 +93,15 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                     ),
                     trailing: CircleIconButton(icon: Icons.add_rounded, dark: true, tooltip: 'Add item', onTap: _openForm),
                   ),
-                  Row(
+                  Wrap(
+                    spacing: AppSpacing.sm,
+                    runSpacing: AppSpacing.sm,
                     children: [
                       PillChip(
                         label: 'To buy · ${toBuy.length}',
                         selected: !_showPurchased,
                         onTap: () => setState(() => _showPurchased = false),
                       ),
-                      const SizedBox(width: AppSpacing.sm),
                       PillChip(
                         label: 'Purchased · ${purchased.length}',
                         selected: _showPurchased,
