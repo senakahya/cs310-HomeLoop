@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/home_store.dart';
+import '../../services/household_session.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -89,8 +91,17 @@ class ProfileScreen extends StatelessWidget {
                 label: 'Sign out',
                 icon: Icons.logout_rounded,
                 style: AppButtonStyle.secondary,
-                onPressed: () => Navigator.of(context)
-                    .pushNamedAndRemoveUntil(AppRoutes.login, (route) => false),
+                onPressed: () async {
+                  try {
+                    await context.read<HouseholdSession>().signOut();
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                          content:
+                              Text('Could not sign out. Please try again.')));
+                    }
+                  }
+                },
               ),
               const SizedBox(height: AppSpacing.xxl),
             ],

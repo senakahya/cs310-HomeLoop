@@ -1,0 +1,93 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homeloop/main.dart';
+import 'package:homeloop/models/household.dart';
+import 'package:homeloop/providers/household_provider.dart';
+import 'package:homeloop/services/household_repository.dart';
+import 'package:homeloop/services/household_session.dart';
+
+class TestHouseholdSession implements HouseholdSession {
+  String? uid;
+  final events = StreamController<String?>.broadcast();
+  TestHouseholdSession(this.uid);
+  @override
+  Stream<String?> get userIds async* {
+    yield uid;
+    yield* events.stream;
+  }
+
+  void signIn(String value) {
+    uid = value;
+    events.add(value);
+  }
+
+  @override
+  Future<void> signOut() async {
+    uid = null;
+    events.add(null);
+  }
+}
+
+class HouseholdTestApp {
+  static const invite = 'SunnyFlatInviteCode00000000000001';
+  final FakeFirebaseFirestore db;
+  final HouseholdRepository repository;
+  final HouseholdProvider provider;
+  final TestHouseholdSession session;
+  final String firstId;
+  HouseholdTestApp._(
+      this.db, this.repository, this.provider, this.session, this.firstId);
+
+  static Future<HouseholdTestApp> create(
+      {bool joined = true, bool owner = true}) async {
+    final db = FakeFirebaseFirestore();
+    for (final entry in {'sena': 'Sena', 'zisan': 'Zişan'}.entries) {
+      await db.doc('users/${entry.key}').set({
+        'name': entry.value,
+        'email': '${entry.key}@example.com',
+        'colorHex': 'E07A5F',
+        'activeHouseholdId': null,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    }
+    final codes = [
+      invite,
+      'SecondHomeInviteCode0000000000002',
+      'RefreshedInviteCode00000000000003',
+      'AnotherInviteCode000000000000004'
+    ].iterator;
+    final repo = HouseholdRepository(
+        firestore: db,
+        inviteCode: () {
+          codes.moveNext();
+          return codes.current;
+        });
+    final firstOwner = owner && joined ? 'sena' : 'zisan';
+    final id = await repo.createHousehold(
+        firstOwner, 'Sunny Flat', Currency.all.first);
+    if (joined) {
+      await repo.joinHousehold(firstOwner == 'sena' ? 'zisan' : 'sena', invite);
+    }
+    return HouseholdTestApp._(db, repo, HouseholdProvider(repository: repo),
+        TestHouseholdSession('sena'), id);
+  }
+
+  Future<void> pump(WidgetTester tester, {double width = 390}) async {
+    tester.view.physicalSize = Size(width, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      provider.dispose();
+      await session.events.close();
+    });
+    await tester
+        .pumpWidget(HomeLoopApp(households: provider, session: session));
+    await tester.pumpAndSettle();
+  }
+}

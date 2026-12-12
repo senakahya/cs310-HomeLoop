@@ -48,7 +48,7 @@ class ChooseHouseholdScreen extends StatelessWidget {
             _OptionCard(
               icon: Icons.key_outlined,
               title: 'Join with a code',
-              subtitle: 'Enter the 6-digit code from a member.',
+              subtitle: 'Paste the invitation shared by the owner.',
               onTap: () =>
                   Navigator.of(context).pushNamed(AppRoutes.joinHousehold),
             ),
