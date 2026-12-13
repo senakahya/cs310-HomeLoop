@@ -8,6 +8,7 @@ import 'data/home_store.dart';
 import 'firebase_options.dart';
 import 'providers/auth_provider.dart';
 import 'providers/household_provider.dart';
+import 'providers/profile_provider.dart';
 import 'routes/app_routes.dart';
 import 'screens/household/household_gate.dart';
 import 'services/household_session.dart';
@@ -20,6 +21,11 @@ Future<void> main() async {
   runApp(MultiProvider(
     providers: [
       ChangeNotifierProvider(create: (_) => AuthProvider(AuthService())),
+      // Follows the signed-in user and loads users/{uid} for the Profile.
+      ChangeNotifierProxyProvider<AuthProvider, ProfileProvider>(
+        create: (_) => ProfileProvider(),
+        update: (_, auth, profile) => profile!..bind(auth.uid),
+      ),
     ],
     child: const HomeLoopApp(),
   ));
