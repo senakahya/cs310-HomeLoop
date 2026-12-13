@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../../data/home_store.dart';
+import '../../providers/auth_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -10,10 +11,12 @@ import '../../widgets/app_text_field.dart';
 import '../../widgets/feedback_widgets.dart';
 import 'auth_validators.dart';
 
-/// S01 · Login (UI only in Step 2.2 – Firebase Auth comes in Step 3).
+/// S01 · Login with Firebase Auth (email and password).
 ///
-/// Demo rule: any valid email + a password of at least 8 characters logs in.
-/// A shorter password shows the "Incorrect email or password" banner (S01·a).
+/// The screen only calls AuthProvider.signIn. When the login succeeds, the
+/// app's start-up gate sees the signed-in user and shows the household or
+/// Home screen, so this screen does not navigate by itself. A failed login
+/// shows the message from AuthService in an error banner (S01·a).
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -25,7 +28,9 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  bool _wrongCredentials = false;
+
+  /// Message of the last failed login, shown in the error banner.
+  String? _error;
 
   @override
   void dispose() {
@@ -34,23 +39,20 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _login() {
-    setState(() => _wrongCredentials = false);
+  Future<void> _login() async {
+    setState(() => _error = null);
     if (!_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
 
-    if (_password.text.length < 8) {
-      setState(() => _wrongCredentials = true); // S01·a
-      return;
-    }
-    final hasHousehold = HomeStore.instance.household != null;
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      hasHousehold ? AppRoutes.main : AppRoutes.chooseHousehold,
-      (route) => false,
-    );
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.signIn(email: _email.text, password: _password.text);
+    if (!mounted || ok) return;
+    setState(() => _error = auth.errorMessage); // S01·a
   }
 
   @override
   Widget build(BuildContext context) {
+    final isLoading = context.watch<AuthProvider>().isLoading;
     return Scaffold(
       body: SafeArea(
         child: Form(
@@ -68,11 +70,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 style: AppTextStyles.bodyMuted,
               ),
               const SizedBox(height: AppSpacing.xxl),
-              if (_wrongCredentials) ...[
-                const InfoNote(
+              if (_error != null) ...[
+                InfoNote(
                   tone: NoteTone.error,
-                  title: 'Incorrect email or password.',
-                  text: 'Check your details and try again.',
+                  title: 'Could not log in',
+                  text: _error!,
                 ),
                 const SizedBox(height: AppSpacing.lg),
               ],
@@ -95,7 +97,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 validator: (v) => (v == null || v.isEmpty) ? 'Enter your password' : null,
               ),
               const SizedBox(height: AppSpacing.sm),
-              AppButton(label: 'Log in', onPressed: _login),
+              AppButton(
+                label: isLoading ? 'Logging in…' : 'Log in',
+                onPressed: isLoading ? null : _login,
+              ),
               const SizedBox(height: 56),
               Center(
                 child: Wrap(
@@ -103,7 +108,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   children: [
                     const Text("Don't have an account? ", style: AppTextStyles.bodyMuted),
                     GestureDetector(
-                      onTap: () => Navigator.of(context).pushNamed(AppRoutes.signup),
+                      onTap: () {
+                        setState(() => _error = null);
+                        Navigator.of(context).pushNamed(AppRoutes.signup);
+                      },
                       child: Text(
                         'Sign up',
                         style: AppTextStyles.bodyStrong.copyWith(color: AppColors.primary),
