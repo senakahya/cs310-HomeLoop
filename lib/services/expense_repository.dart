@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../data/firestore_paths.dart';
 import '../models/expense.dart';
 
 /// Thrown when a Firestore call for expenses fails.
@@ -17,6 +18,11 @@ class ExpenseRepositoryException implements Exception {
 /// Widgets never call Firestore directly: they go through ExpenseProvider,
 /// which uses this repository.
 ///
+/// Documents are written exactly as the models' toMap() returns them:
+/// firestore.rules only accept the agreed fields, so no extra fields
+/// (such as timestamps) are added here. Settlements can only be created;
+/// the rules do not allow editing or deleting them.
+///
 /// Data layout:
 ///   households/{householdId}/expenses/{expenseId}
 ///   households/{householdId}/settlements/{settlementId}
@@ -27,10 +33,16 @@ class ExpenseRepository {
   final FirebaseFirestore _db;
 
   CollectionReference<Map<String, dynamic>> _expenses(String householdId) =>
-      _db.collection('households').doc(householdId).collection('expenses');
+      _db
+          .collection(FirestorePaths.households)
+          .doc(householdId)
+          .collection(FirestorePaths.expenses);
 
   CollectionReference<Map<String, dynamic>> _settlements(String householdId) =>
-      _db.collection('households').doc(householdId).collection('settlements');
+      _db
+          .collection(FirestorePaths.households)
+          .doc(householdId)
+          .collection(FirestorePaths.settlements);
 
   /// READ – a live list of the household's expenses, newest first.
   /// The stream sends a new list every time any member adds, edits or
@@ -60,10 +72,7 @@ class ExpenseRepository {
   /// The id inside [expense] is ignored; Firestore creates one.
   Future<String> addExpense(String householdId, Expense expense) async {
     try {
-      final ref = await _expenses(householdId).add({
-        ...expense.toMap(),
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      final ref = await _expenses(householdId).add(expense.toMap());
       return ref.id;
     } on FirebaseException catch (e) {
       throw ExpenseRepositoryException(_friendly(e, 'save the expense'));
@@ -73,10 +82,7 @@ class ExpenseRepository {
   /// UPDATE – saves the changes made to an existing expense (S16 in edit mode).
   Future<void> updateExpense(String householdId, Expense expense) async {
     try {
-      await _expenses(householdId).doc(expense.id).update({
-        ...expense.toMap(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      await _expenses(householdId).doc(expense.id).update(expense.toMap());
     } on FirebaseException catch (e) {
       throw ExpenseRepositoryException(_friendly(e, 'update the expense'));
     }
@@ -112,22 +118,10 @@ class ExpenseRepository {
   /// S19) and returns its new id.
   Future<String> addSettlement(String householdId, Settlement settlement) async {
     try {
-      final ref = await _settlements(householdId).add({
-        ...settlement.toMap(),
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      final ref = await _settlements(householdId).add(settlement.toMap());
       return ref.id;
     } on FirebaseException catch (e) {
       throw ExpenseRepositoryException(_friendly(e, 'record the payment'));
-    }
-  }
-
-  /// DELETE – removes a payment that was recorded by mistake.
-  Future<void> deleteSettlement(String householdId, String settlementId) async {
-    try {
-      await _settlements(householdId).doc(settlementId).delete();
-    } on FirebaseException catch (e) {
-      throw ExpenseRepositoryException(_friendly(e, 'delete the payment'));
     }
   }
 

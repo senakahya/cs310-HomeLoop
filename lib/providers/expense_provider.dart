@@ -136,9 +136,10 @@ class ExpenseProvider extends ChangeNotifier {
       .where((e) => e.paidById == memberId)
       .fold(0.0, (total, e) => total + e.amount);
 
-  /// Members who share an expense: its own list, or everyone if it is empty.
+  /// Members who share an expense: its saved participant list, or everyone
+  /// in the household for old records without one.
   List<String> _participants(Expense e) =>
-      e.splitBetween.isEmpty ? _memberIds : e.splitBetween;
+      e.participantIds.isEmpty ? _memberIds : e.participantIds;
 
   /// One person's share of an expense (equal split).
   double shareOf(Expense e) {
@@ -224,8 +225,13 @@ class ExpenseProvider extends ChangeNotifier {
     required String paidById,
     required DateTime date,
     ExpenseCategory category = ExpenseCategory.other,
-    List<String>? splitBetween,
+    List<String>? participantIds,
   }) async {
+    // Snapshot of who shares this expense; the payer must be included.
+    final participants = <String>{
+      ...(participantIds ?? _memberIds),
+      paidById,
+    }.toList();
     final expense = Expense(
       id: '',
       title: title,
@@ -234,7 +240,7 @@ class ExpenseProvider extends ChangeNotifier {
       date: date,
       category: category,
       addedById: _currentUserId,
-      splitBetween: splitBetween,
+      participantIds: participants,
     );
     await _repo.addExpense(_requireHousehold(), expense);
   }
