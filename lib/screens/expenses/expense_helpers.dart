@@ -1,3 +1,4 @@
+import '../../models/member.dart';
 import '../../providers/household_provider.dart';
 
 /// Small helpers shared by the expense screens. Names and the currency come
@@ -6,13 +7,16 @@ extension ExpenseHouseholdX on HouseholdProvider {
   /// Currency symbol of the selected household, e.g. ₺.
   String get currency => household?.currencySymbol ?? '₺';
 
-  /// "you" for the signed-in user, otherwise the member's name.
-  /// Former members (who left the household) are shown as "Former member".
-  String displayName(String memberId) {
-    if (memberId == userId) return 'you';
+  /// The member with this id. Someone who has left the household is still
+  /// shown in old expenses, as "Former member".
+  Member memberById(String memberId) {
     for (final m in members) {
-      if (m.id == memberId) return m.name;
+      if (m.id == memberId) return m;
     }
-    return 'Former member';
+    return Member(id: memberId, name: 'Former member', colorHex: '9AA09A');
   }
+
+  /// "you" for the signed-in user, otherwise the member's name.
+  String displayName(String memberId) =>
+      memberId == userId ? 'you' : memberById(memberId).name;
 }

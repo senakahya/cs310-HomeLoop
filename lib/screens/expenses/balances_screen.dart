@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
 import '../../models/expense.dart';
+import '../../providers/expense_provider.dart';
+import '../../providers/household_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -11,6 +13,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/member_avatar.dart';
+import 'expense_helpers.dart';
 
 /// S18 · Balances – net balance of every member and suggested payments.
 /// When nobody owes anything, the "All settled up" state is shown (S18·a).
@@ -19,15 +22,35 @@ class BalancesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = HomeStore.instance;
+    // Balances are computed from the expenses and payments in Firestore
+    // (see ExpenseProvider.balances); they update when either changes.
+    final provider = context.watch<ExpenseProvider>();
+    final homes = context.watch<HouseholdProvider>();
     return Scaffold(
       body: SafeArea(
-        child: ListenableBuilder(
-          listenable: store,
-          builder: (context, _) {
-            final balances = store.balances;
-            final payments = store.suggestedPayments;
-            final mine = balances[store.currentUserId] ?? 0;
+        child: Builder(
+          builder: (context) {
+            if (provider.isLoading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (provider.error != null) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.screen),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(provider.error!, textAlign: TextAlign.center, style: AppTextStyles.body),
+                      const SizedBox(height: AppSpacing.lg),
+                      AppButton(label: 'Try again', icon: Icons.refresh_rounded, onPressed: provider.retry),
+                    ],
+                  ),
+                ),
+              );
+            }
+            final balances = provider.balances;
+            final payments = provider.suggestedPayments;
+            final mine = balances[homes.userId] ?? 0;
             final settled = payments.isEmpty;
 
             return ListView(
@@ -38,21 +61,21 @@ class BalancesScreen extends StatelessWidget {
                 if (settled)
                   const _AllSettled()
                 else
-                  _PositionCard(balance: mine, currency: store.currency),
+                  _PositionCard(balance: mine, currency: homes.currency),
                 const SectionHeader(title: 'Net balances'),
                 AppCard(
                   padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: AppSpacing.xs),
                   child: Column(
                     children: [
-                      for (int i = 0; i < store.members.length; i++) ...[
+                      for (int i = 0; i < homes.members.length; i++) ...[
                         if (i > 0) const RowDivider(),
                         _BalanceRow(
-                          name: store.members[i].id == store.currentUserId
-                              ? '${store.members[i].name} (you)'
-                              : store.members[i].name,
-                          avatar: MemberAvatar(member: store.members[i], size: 36),
-                          value: balances[store.members[i].id] ?? 0,
-                          currency: store.currency,
+                          name: homes.members[i].id == homes.userId
+                              ? '${homes.members[i].name} (you)'
+                              : homes.members[i].name,
+                          avatar: MemberAvatar(member: homes.members[i], size: 36),
+                          value: balances[homes.members[i].id] ?? 0,
+                          currency: homes.currency,
                         ),
                       ],
                     ],
@@ -205,8 +228,8 @@ class _PaymentRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = HomeStore.instance;
-    final from = store.memberById(payment.fromId);
+    final homes = context.watch<HouseholdProvider>();
+    final from = homes.memberById(payment.fromId);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
@@ -218,11 +241,11 @@ class _PaymentRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(from.name, style: AppTextStyles.bodyStrong),
-                Text('pays ${store.memberById(payment.toId).name}', style: AppTextStyles.caption),
+                Text('pays ${homes.memberById(payment.toId).name}', style: AppTextStyles.caption),
               ],
             ),
           ),
-          Text(Fmt.moneyShort(payment.amount, store.currency), style: AppTextStyles.bodyStrong),
+          Text(Fmt.moneyShort(payment.amount, homes.currency), style: AppTextStyles.bodyStrong),
           const SizedBox(width: AppSpacing.sm),
           AppButton(
             label: 'Record',
