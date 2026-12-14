@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
 import '../../models/expense.dart';
-import '../../routes/app_routes.dart';
+import '../../providers/expense_provider.dart';
+import '../../providers/household_provider.dart';
+import '../../services/expense_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_text_styles.dart';
@@ -15,6 +17,7 @@ import '../../widgets/bottom_actions.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/member_avatar.dart';
+import 'expense_helpers.dart';
 
 /// S16 · Add / edit a shared expense. It is always split equally.
 class ExpenseFormScreen extends StatefulWidget {
@@ -27,20 +30,23 @@ class ExpenseFormScreen extends StatefulWidget {
 }
 
 class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
-  final HomeStore store = HomeStore.instance;
   final _formKey = GlobalKey<FormState>();
   final _amount = TextEditingController();
   final _title = TextEditingController();
-  late String _paidById = store.currentUserId;
+  late String _paidById;
   DateTime _date = Fmt.today();
   Expense? _editing;
+  bool _saving = false;
 
   @override
   void initState() {
     super.initState();
+    // The signed-in user pays by default.
+    _paidById = context.read<HouseholdProvider>().userId ?? '';
     final id = widget.expenseId;
     if (id != null) {
-      _editing = store.expenseById(id);
+      // Editing: start from the expense loaded from Firestore.
+      _editing = context.read<ExpenseProvider>().expenseById(id);
       final e = _editing;
       if (e != null) {
         _amount.text = e.amount.toStringAsFixed(2);
@@ -71,23 +77,58 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     if (picked != null) setState(() => _date = picked);
   }
 
-  void _save() {
-    if (!_formKey.currentState!.validate()) return;
+  /// Validates the form, then creates or updates the expense in Firestore
+  /// through ExpenseProvider. The list (S15) and Balances (S18) update by
+  /// themselves when Firestore sends the new data.
+  Future<void> _save() async {
+    if (_saving || !_formKey.currentState!.validate()) return;
+    final provider = context.read<ExpenseProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
     final title = _title.text.trim();
     final editing = _editing;
-    if (editing != null) {
-      store.updateExpense(editing, title, _amountValue, _paidById, _date);
-      Navigator.of(context).pop();
-    } else {
-      final created = store.addExpense(title: title, amount: _amountValue, paidById: _paidById, date: _date);
-      // Save → S17 (expense detail)
-      Navigator.of(context).pushReplacementNamed(AppRoutes.expenseDetail, arguments: created.id);
+
+    setState(() => _saving = true);
+    try {
+      if (editing != null) {
+        await provider.updateExpense(Expense(
+          id: editing.id,
+          title: title,
+          amount: _amountValue,
+          paidById: _paidById,
+          date: _date,
+          category: editing.category,
+          addedById: editing.addedById,
+          participantIds: editing.participantIds,
+        ));
+      } else {
+        await provider.addExpense(
+          title: title,
+          amount: _amountValue,
+          paidById: _paidById,
+          date: _date,
+        );
+      }
+      messenger.showSnackBar(SnackBar(
+        content: Text(editing == null ? 'Expense saved' : 'Expense updated'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      navigator.pop();
+    } on ExpenseRepositoryException catch (e) {
+      // Stay on the form so nothing typed is lost; explain what went wrong.
+      messenger.showSnackBar(SnackBar(
+        content: Text(e.message),
+        behavior: SnackBarBehavior.floating,
+      ));
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final share = store.shareOf(_amountValue);
+    final homes = context.watch<HouseholdProvider>();
+    final members = homes.members;
+    final share = context.watch<ExpenseProvider>().shareOfAmount(_amountValue);
     return Scaffold(
       body: SafeArea(
         child: Form(
@@ -104,7 +145,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                 label: 'Amount',
                 controller: _amount,
                 hint: '0.00',
-                prefixText: '${store.currency} ',
+                prefixText: '${homes.currency} ',
                 icon: Icons.payments_outlined,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
@@ -134,9 +175,9 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final m in store.members)
+                  for (final m in members)
                     PillChip(
-                      label: m.id == store.currentUserId ? 'You' : m.name,
+                      label: m.id == homes.userId ? 'You' : m.name,
                       selected: m.id == _paidById,
                       leading: MemberAvatar(member: m, size: 24),
                       onTap: () => setState(() => _paidById = m.id),
@@ -155,16 +196,16 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text('Split equally', style: AppTextStyles.bodyStrong),
-                              Text('Between all ${store.members.length} members', style: AppTextStyles.caption),
+                              Text('Between all ${members.length} members', style: AppTextStyles.caption),
                             ],
                           ),
                         ),
-                        Text(Fmt.money(share, store.currency), style: AppTextStyles.number.copyWith(fontSize: 17)),
+                        Text(Fmt.money(share, homes.currency), style: AppTextStyles.number.copyWith(fontSize: 17)),
                         const Text(' each', style: AppTextStyles.caption),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    AvatarStack(members: store.members),
+                    AvatarStack(members: members),
                   ],
                 ),
               ),
@@ -188,7 +229,12 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
             ),
           ),
           const SizedBox(width: AppSpacing.md),
-          Expanded(child: AppButton(label: 'Save', onPressed: _save)),
+          Expanded(
+            child: AppButton(
+              label: _saving ? 'Saving…' : 'Save',
+              onPressed: _saving ? null : _save,
+            ),
+          ),
         ],
       ),
     );

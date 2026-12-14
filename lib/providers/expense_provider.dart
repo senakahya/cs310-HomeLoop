@@ -34,6 +34,14 @@ class ExpenseProvider extends ChangeNotifier {
 
   StreamSubscription<List<Expense>>? _expenseSub;
   StreamSubscription<List<Settlement>>? _settlementSub;
+  bool _disposed = false;
+
+  /// bind() runs while Flutter is building the widget tree (from the proxy
+  /// provider in main.dart), where notifyListeners() is not allowed.
+  /// This waits until the current build has finished.
+  void _notifyLater() => scheduleMicrotask(() {
+        if (!_disposed) notifyListeners();
+      });
 
   // ----------------------------------------------------------------- binding
 
@@ -49,7 +57,7 @@ class ExpenseProvider extends ChangeNotifier {
     _currentUserId = currentUserId;
     _memberIds = List.unmodifiable(memberIds);
     if (householdId == _householdId) {
-      notifyListeners(); // members may have changed → balances change
+      _notifyLater(); // members may have changed → balances change
       return;
     }
     _householdId = householdId;
@@ -70,7 +78,7 @@ class ExpenseProvider extends ChangeNotifier {
 
     final householdId = _householdId;
     if (householdId == null) {
-      notifyListeners();
+      _notifyLater();
       return;
     }
 
@@ -98,7 +106,7 @@ class ExpenseProvider extends ChangeNotifier {
         notifyListeners();
       },
     );
-    notifyListeners();
+    _notifyLater();
   }
 
   // ------------------------------------------------------------------ status
@@ -146,6 +154,19 @@ class ExpenseProvider extends ChangeNotifier {
     final people = _participants(e);
     return people.isEmpty ? 0 : e.amount / people.length;
   }
+
+  /// An equal share of [amount] between all current members (form preview,
+  /// summary card).
+  double shareOfAmount(double amount) =>
+      _memberIds.isEmpty ? 0 : amount / _memberIds.length;
+
+  /// The signed-in user's share of one expense (0 if they are not in it).
+  double myShareOf(Expense e) =>
+      _participants(e).contains(_currentUserId) ? shareOf(e) : 0;
+
+  /// The signed-in user's share of all expenses.
+  double get myTotalShare =>
+      _expenses.fold(0.0, (total, e) => total + myShareOf(e));
 
   /// Net balance of each member: positive = gets money back, negative = owes.
   /// expenses paid − own shares + payments sent − payments received.
@@ -218,8 +239,8 @@ class ExpenseProvider extends ChangeNotifier {
     return id;
   }
 
-  /// CREATE (S16).
-  Future<void> addExpense({
+  /// CREATE (S16). Returns the new expense's id.
+  Future<String> addExpense({
     required String title,
     required double amount,
     required String paidById,
@@ -242,7 +263,7 @@ class ExpenseProvider extends ChangeNotifier {
       addedById: _currentUserId,
       participantIds: participants,
     );
-    await _repo.addExpense(_requireHousehold(), expense);
+    return _repo.addExpense(_requireHousehold(), expense);
   }
 
   /// UPDATE (S16 in edit mode).
@@ -267,6 +288,7 @@ class ExpenseProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _expenseSub?.cancel();
     _settlementSub?.cancel();
     super.dispose();

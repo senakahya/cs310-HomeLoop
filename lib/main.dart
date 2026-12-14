@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'data/home_store.dart';
 import 'firebase_options.dart';
 import 'providers/auth_provider.dart';
+import 'providers/expense_provider.dart';
 import 'providers/household_provider.dart';
 import 'providers/profile_provider.dart';
 import 'routes/app_routes.dart';
@@ -111,6 +112,17 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
         providers: [
           ChangeNotifierProvider.value(value: _homes),
           Provider<HouseholdSession>.value(value: _session),
+          // Expenses follow the signed-in user and the selected household:
+          // whenever HouseholdProvider changes, ExpenseProvider is re-bound.
+          ChangeNotifierProxyProvider<HouseholdProvider, ExpenseProvider>(
+            create: (_) => ExpenseProvider(),
+            update: (_, homes, expenses) => (expenses ?? ExpenseProvider())
+              ..bind(
+                householdId: homes.householdId,
+                currentUserId: homes.userId ?? '',
+                memberIds: [for (final m in homes.members) m.id],
+              ),
+          ),
         ],
         child: ListenableBuilder(
             listenable: _homes,
