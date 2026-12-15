@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homeloop/main.dart';
 import 'package:homeloop/models/household.dart';
+import 'package:homeloop/providers/expense_provider.dart';
 import 'package:homeloop/providers/household_provider.dart';
 import 'package:homeloop/providers/inventory_provider.dart';
 import 'package:homeloop/providers/shopping_provider.dart';
+import 'package:homeloop/services/expense_repository.dart';
 import 'package:homeloop/services/household_repository.dart';
 import 'package:homeloop/services/household_session.dart';
 import 'package:homeloop/services/inventory_repository.dart';
@@ -90,6 +92,9 @@ class HouseholdTestApp {
         InventoryProvider(repository: InventoryRepository(firestore: db));
     final shopping =
         ShoppingProvider(repository: ShoppingRepository(firestore: db));
+    // Expenses too; the app's ChangeNotifierProxyProvider disposes it.
+    final expenses =
+        ExpenseProvider(repository: ExpenseRepository(firestore: db));
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       provider.dispose();
@@ -101,7 +106,8 @@ class HouseholdTestApp {
         households: provider,
         session: session,
         inventory: inventory,
-        shopping: shopping));
+        shopping: shopping,
+        expenses: expenses));
     await tester.pumpAndSettle();
   }
 }

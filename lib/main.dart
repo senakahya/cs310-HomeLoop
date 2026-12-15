@@ -42,8 +42,12 @@ class HomeLoopApp extends StatefulWidget {
   /// that use a fake Firestore; the app creates its own.
   final InventoryProvider? inventory;
   final ShoppingProvider? shopping;
+
+  /// Expenses and balances (S15–S19). Tests pass a provider that uses a fake
+  /// Firestore; the app creates its own.
+  final ExpenseProvider? expenses;
   const HomeLoopApp(
-      {super.key, this.households, this.session, this.inventory, this.shopping});
+      {super.key, this.households, this.session, this.inventory, this.shopping, this.expenses});
   @override
   State<HomeLoopApp> createState() => _HomeLoopAppState();
 }
@@ -135,7 +139,7 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
           // Expenses follow the signed-in user and the selected household:
           // whenever HouseholdProvider changes, ExpenseProvider is re-bound.
           ChangeNotifierProxyProvider<HouseholdProvider, ExpenseProvider>(
-            create: (_) => ExpenseProvider(),
+            create: (_) => widget.expenses ?? ExpenseProvider(),
             update: (_, homes, expenses) => (expenses ?? ExpenseProvider())
               ..bind(
                 householdId: homes.householdId,
