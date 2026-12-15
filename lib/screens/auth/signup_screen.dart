@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
-import '../../routes/app_routes.dart';
+import '../../providers/auth_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_text_styles.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
+import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import 'auth_validators.dart';
 
-/// S02 · Sign up (UI only). Invalid fields show inline errors (S02·a).
+/// S02 · Sign up with Firebase Auth. Invalid fields show inline errors (S02·a).
+///
+/// AuthProvider.signUp creates the Auth account and the users/{uid} profile.
+/// When it succeeds, the app's start-up gate sees the new user and shows the
+/// Choose household screen, so this screen does not navigate by itself.
+/// Firebase errors (email already in use, weak password, no connection) are
+/// shown in an error banner above the form.
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
 
@@ -24,6 +32,9 @@ class _SignupScreenState extends State<SignupScreen> {
   final _password = TextEditingController();
   final _confirm = TextEditingController();
 
+  /// Message of the last failed sign-up, shown in the error banner.
+  String? _error;
+
   @override
   void dispose() {
     _name.dispose();
@@ -33,13 +44,24 @@ class _SignupScreenState extends State<SignupScreen> {
     super.dispose();
   }
 
-  void _createAccount() {
+  Future<void> _createAccount() async {
+    setState(() => _error = null);
     if (!_formKey.currentState!.validate()) return;
-    Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.chooseHousehold, (route) => false);
+    FocusScope.of(context).unfocus();
+
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.signUp(
+      name: _name.text,
+      email: _email.text,
+      password: _password.text,
+    );
+    if (!mounted || ok) return;
+    setState(() => _error = auth.errorMessage);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isLoading = context.watch<AuthProvider>().isLoading;
     return Scaffold(
       body: SafeArea(
         child: Form(
@@ -53,6 +75,14 @@ class _SignupScreenState extends State<SignupScreen> {
               const SizedBox(height: AppSpacing.sm),
               const Text('One account for every household you join.', style: AppTextStyles.bodyMuted),
               const SizedBox(height: AppSpacing.xxl),
+              if (_error != null) ...[
+                InfoNote(
+                  tone: NoteTone.error,
+                  title: 'Could not create your account',
+                  text: _error!,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+              ],
               AppTextField(
                 label: 'Full name',
                 controller: _name,
@@ -94,7 +124,10 @@ class _SignupScreenState extends State<SignupScreen> {
                 },
               ),
               const SizedBox(height: AppSpacing.sm),
-              AppButton(label: 'Create account', onPressed: _createAccount),
+              AppButton(
+                label: isLoading ? 'Creating account…' : 'Create account',
+                onPressed: isLoading ? null : _createAccount,
+              ),
               const SizedBox(height: AppSpacing.xxl),
               Center(
                 child: Wrap(
