@@ -27,10 +27,14 @@ class ExpenseRepositoryException implements Exception {
 ///   households/{householdId}/expenses/{expenseId}
 ///   households/{householdId}/settlements/{settlementId}
 class ExpenseRepository {
-  ExpenseRepository({FirebaseFirestore? firestore})
-      : _db = firestore ?? FirebaseFirestore.instance;
+  ExpenseRepository({FirebaseFirestore? firestore}) : _firestore = firestore;
 
-  final FirebaseFirestore _db;
+  final FirebaseFirestore? _firestore;
+
+  /// Looked up on first use, not when the repository is created, so the
+  /// provider can be built without a Firebase app (for example in widget
+  /// tests, which pass a fake Firestore instead).
+  FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
 
   CollectionReference<Map<String, dynamic>> _expenses(String householdId) =>
       _db
