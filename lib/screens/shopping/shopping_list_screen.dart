@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
+import '../../models/member.dart';
 import '../../models/shopping_item.dart';
+import '../../providers/household_provider.dart';
 import '../../providers/shopping_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
@@ -19,9 +20,8 @@ import '../../widgets/member_avatar.dart';
 /// S08 · Shared shopping list.
 /// Items are shown with Card widgets. Swipe an item to the left to remove it
 /// (with Undo). Select items and tap "Mark as purchased" to open S10.
-/// The list comes from Firestore through ShoppingProvider. Member names and
-/// the household name still come from the household data (HomeStore) until
-/// the household module is connected.
+/// The list comes from Firestore through ShoppingProvider; member names and the
+/// household name come from HouseholdProvider.
 class ShoppingListScreen extends StatefulWidget {
   const ShoppingListScreen({super.key});
 
@@ -30,7 +30,6 @@ class ShoppingListScreen extends StatefulWidget {
 }
 
 class _ShoppingListScreenState extends State<ShoppingListScreen> {
-  final HomeStore store = HomeStore.instance;
   final Set<String> _selected = {};
   bool _showPurchased = false;
 
@@ -87,11 +86,11 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
   @override
   Widget build(BuildContext context) {
     final shopping = context.watch<ShoppingProvider>();
+    final homes = context.watch<HouseholdProvider>();
     return SafeArea(
       bottom: false,
-      child: ListenableBuilder(
-        listenable: store, // household name for the header
-        builder: (context, _) {
+      child: Builder(
+        builder: (context) {
           final toBuy = shopping.toBuy.where((i) => !_hidden.contains(i.id)).toList();
           final purchased = shopping.purchased.where((i) => !_hidden.contains(i.id)).toList();
           if (!shopping.isLoading) {
@@ -118,7 +117,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            'Synced · ${store.household?.name ?? ''}',
+                            'Synced · ${homes.household?.name ?? ''}',
                             overflow: TextOverflow.ellipsis,
                             style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w600, fontSize: 13),
                           ),
@@ -173,6 +172,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                         child: _ShoppingCard(
                           item: item,
                           currentUserId: shopping.currentUserId,
+                          members: homes.members,
                           selected: _selected.contains(item.id),
                           onToggle: item.isPurchased
                               ? null
@@ -211,6 +211,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
 class _ShoppingCard extends StatelessWidget {
   final ShoppingItem item;
   final String currentUserId;
+  final List<Member> members;
   final bool selected;
   final VoidCallback? onToggle;
   final VoidCallback? onTap;
@@ -218,6 +219,7 @@ class _ShoppingCard extends StatelessWidget {
   const _ShoppingCard({
     required this.item,
     required this.currentUserId,
+    required this.members,
     required this.selected,
     this.onToggle,
     this.onTap,
@@ -225,11 +227,14 @@ class _ShoppingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = HomeStore.instance;
+    Member memberById(String id) => members.firstWhere(
+          (m) => m.id == id,
+          orElse: () => Member(id: id, name: 'Former member', colorHex: '9DA49F'),
+        );
     String nameOf(String memberId) {
       if (memberId.isEmpty) return 'someone';
       if (memberId == currentUserId) return 'you';
-      return store.memberById(memberId).name;
+      return memberById(memberId).name;
     }
 
     final purchased = item.isPurchased;
@@ -265,7 +270,7 @@ class _ShoppingCard extends StatelessWidget {
                     if (purchased && item.boughtById != null)
                       Row(
                         children: [
-                          MemberAvatar(member: store.memberById(item.boughtById!), size: 16),
+                          MemberAvatar(member: memberById(item.boughtById!), size: 16),
                           const SizedBox(width: 5),
                           Flexible(
                             child: Text(
