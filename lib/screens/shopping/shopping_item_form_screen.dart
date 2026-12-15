@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
 import '../../models/shopping_item.dart';
+import '../../providers/shopping_provider.dart';
 import '../../theme/app_spacing.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/app_text_field.dart';
@@ -12,10 +13,13 @@ import '../../widgets/dialogs.dart';
 import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
 
 /// S09 · Add / edit shopping item.
 /// Form with two text fields + inline validation, and a confirmation dialog
 /// after a valid submission (Step 2.2 form requirement).
+/// Step 3: the form creates or updates the item in Firestore through
+/// ShoppingProvider, and "Delete item" deletes it there.
 class ShoppingItemFormScreen extends StatefulWidget {
   /// null = add a new item, otherwise edit this item.
   final ShoppingItem? item;
@@ -31,6 +35,7 @@ class _ShoppingItemFormScreenState extends State<ShoppingItemFormScreen> {
   late final TextEditingController _name;
   late final TextEditingController _quantity;
   late String _unit;
+  bool _saving = false;
 
   bool get _isEdit => widget.item != null;
 
@@ -65,22 +70,36 @@ class _ShoppingItemFormScreenState extends State<ShoppingItemFormScreen> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    final store = HomeStore.instance;
+    if (_saving || !_formKey.currentState!.validate()) return;
+    final shopping = context.read<ShoppingProvider>();
     final name = _name.text.trim();
     final qty = double.parse(_quantity.text.replaceAll(',', '.'));
 
-    if (_isEdit) {
-      store.updateShoppingItem(widget.item!, name, qty, _unit);
-    } else {
-      store.addShoppingItem(name, qty, _unit);
+    setState(() => _saving = true);
+    try {
+      if (_isEdit) {
+        await shopping.updateItem(widget.item!, name, qty, _unit);
+      } else {
+        await shopping.addItem(name, qty, _unit);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showErrorSnackBar(context, 'Could not save $name. Check your connection and try again.');
+      return;
     }
+    if (!mounted) return;
+    setState(() => _saving = false);
     await showSuccessDialog(
       context,
       title: _isEdit ? 'Item updated' : 'Item added',
       message: '$name (${Fmt.qty(qty)} $_unit) is on the shared list. Everyone in the household can see it.',
     );
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_isEdit ? '$name updated' : '$name added to the list')),
+    );
+    Navigator.of(context).pop();
   }
 
   Future<void> _delete() async {
@@ -92,10 +111,17 @@ class _ShoppingItemFormScreenState extends State<ShoppingItemFormScreen> {
       danger: true,
       icon: Icons.delete_outline_rounded,
     );
-    if (ok && mounted) {
-      HomeStore.instance.removeShoppingItem(widget.item!);
-      Navigator.of(context).pop();
+    if (!ok || !mounted) return;
+    final name = widget.item!.name;
+    try {
+      await context.read<ShoppingProvider>().removeItem(widget.item!);
+    } catch (e) {
+      if (mounted) showErrorSnackBar(context, 'Could not delete $name. Try again.');
+      return;
     }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$name deleted')));
+    Navigator.of(context).pop();
   }
 
   @override
@@ -159,7 +185,7 @@ class _ShoppingItemFormScreenState extends State<ShoppingItemFormScreen> {
             ),
           ),
           const SizedBox(width: AppSpacing.md),
-          Expanded(child: AppButton(label: 'Save', onPressed: _save)),
+          Expanded(child: AppButton(label: _saving ? 'Saving…' : 'Save', onPressed: _saving ? null : _save)),
         ],
       ),
     );
