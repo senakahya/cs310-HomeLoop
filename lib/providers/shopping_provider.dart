@@ -28,7 +28,7 @@ class ShoppingProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get error => _error;
 
-  /// The signed-in user; saved as `addedBy` on new items.
+  /// The signed-in user; saved as `addedById` on new items.
   String get currentUserId => _userId;
 
   List<ShoppingItem> get shoppingItems => List.unmodifiable(_items);
@@ -62,6 +62,7 @@ class ShoppingProvider extends ChangeNotifier {
   /// the signed-in user or the selected household changes.
   void bind({required String? householdId, required String currentUserId}) {
     _userId = currentUserId;
+    if (householdId == null && _householdId == null) return;
     setHousehold(householdId);
   }
 
@@ -86,20 +87,28 @@ class ShoppingProvider extends ChangeNotifier {
 
     _isLoading = true;
     notifyListeners();
-    _subscription = _repository.watchItems(householdId).listen(
-      (items) {
-        _items = items;
-        _isLoading = false;
-        _error = null;
-        notifyListeners();
-      },
-      onError: (Object e) {
-        _isLoading = false;
-        _error = 'Could not load the shopping list. Check your connection and try again.';
-        debugPrint('ShoppingProvider: $e');
-        notifyListeners();
-      },
-    );
+    try {
+      _subscription = _repository.watchItems(householdId).listen(
+        (items) {
+          _items = items;
+          _isLoading = false;
+          _error = null;
+          notifyListeners();
+        },
+        onError: (Object e) {
+          _isLoading = false;
+          _error = 'Could not load the shopping list. Check your connection and try again.';
+          debugPrint('ShoppingProvider: $e');
+          notifyListeners();
+        },
+      );
+    } catch (e) {
+      // For example no Firebase app (widget tests) or an invalid id.
+      _isLoading = false;
+      _error = 'Could not load the shopping list. Check your connection and try again.';
+      debugPrint('$runtimeType: $e');
+      notifyListeners();
+    }
   }
 
   void retry() {

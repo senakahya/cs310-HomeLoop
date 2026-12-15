@@ -79,7 +79,10 @@ class InventoryProvider extends ChangeNotifier {
   /// Tells the provider which household it works for. Called by the household
   /// provider (ChangeNotifierProxyProvider in main.dart) whenever the signed-in
   /// user or the selected household changes. null = no household yet.
-  void bind({required String? householdId}) => setHousehold(householdId);
+  void bind({required String? householdId}) {
+    if (householdId == null && _householdId == null) return;
+    setHousehold(householdId);
+  }
 
   /// Starts listening to the inventory of the selected household.
   /// Called again when the user switches household; null = no household.
@@ -99,20 +102,28 @@ class InventoryProvider extends ChangeNotifier {
 
     _isLoading = true;
     notifyListeners();
-    _subscription = _repository.watchItems(householdId).listen(
-      (items) {
-        _items = items;
-        _isLoading = false;
-        _error = null;
-        notifyListeners();
-      },
-      onError: (Object e) {
-        _isLoading = false;
-        _error = 'Could not load the inventory. Check your connection and try again.';
-        debugPrint('InventoryProvider: $e');
-        notifyListeners();
-      },
-    );
+    try {
+      _subscription = _repository.watchItems(householdId).listen(
+        (items) {
+          _items = items;
+          _isLoading = false;
+          _error = null;
+          notifyListeners();
+        },
+        onError: (Object e) {
+          _isLoading = false;
+          _error = 'Could not load the inventory. Check your connection and try again.';
+          debugPrint('InventoryProvider: $e');
+          notifyListeners();
+        },
+      );
+    } catch (e) {
+      // For example no Firebase app (widget tests) or an invalid id.
+      _isLoading = false;
+      _error = 'Could not load the inventory. Check your connection and try again.';
+      debugPrint('$runtimeType: $e');
+      notifyListeners();
+    }
   }
 
   /// "Try again" button of the error state.

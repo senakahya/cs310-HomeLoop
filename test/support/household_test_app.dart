@@ -7,8 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:homeloop/main.dart';
 import 'package:homeloop/models/household.dart';
 import 'package:homeloop/providers/household_provider.dart';
+import 'package:homeloop/providers/inventory_provider.dart';
+import 'package:homeloop/providers/shopping_provider.dart';
 import 'package:homeloop/services/household_repository.dart';
 import 'package:homeloop/services/household_session.dart';
+import 'package:homeloop/services/inventory_repository.dart';
+import 'package:homeloop/services/shopping_repository.dart';
 
 class TestHouseholdSession implements HouseholdSession {
   String? uid;
@@ -81,13 +85,23 @@ class HouseholdTestApp {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    // Inventory and shopping read the same fake Firestore as the households.
+    final inventory =
+        InventoryProvider(repository: InventoryRepository(firestore: db));
+    final shopping =
+        ShoppingProvider(repository: ShoppingRepository(firestore: db));
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       provider.dispose();
+      inventory.dispose();
+      shopping.dispose();
       await session.events.close();
     });
-    await tester
-        .pumpWidget(HomeLoopApp(households: provider, session: session));
+    await tester.pumpWidget(HomeLoopApp(
+        households: provider,
+        session: session,
+        inventory: inventory,
+        shopping: shopping));
     await tester.pumpAndSettle();
   }
 }
