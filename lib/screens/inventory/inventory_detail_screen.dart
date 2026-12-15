@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
 import '../../models/inventory_item.dart';
+import '../../providers/inventory_provider.dart';
+import '../../providers/shopping_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -12,11 +14,14 @@ import '../../widgets/app_card.dart';
 import '../../widgets/bottom_actions.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
 import '../../widgets/status_badge.dart';
 import 'inventory_form_screen.dart';
 import 'stock_update_screen.dart';
 
 /// S13 · Item detail – every batch of one product with its own expiry date.
+/// Watches InventoryProvider, so a change on S12/S14 (or by another member)
+/// appears here right away.
 class InventoryDetailScreen extends StatelessWidget {
   final String itemId;
   const InventoryDetailScreen({super.key, required this.itemId});
@@ -46,11 +51,30 @@ class InventoryDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final store = HomeStore.instance;
-    return ListenableBuilder(
-      listenable: store,
-      builder: (context, _) {
-        final item = store.inventoryById(itemId);
+    final inventory = context.watch<InventoryProvider>();
+    if (inventory.isLoading) {
+      return const Scaffold(body: SafeArea(child: Center(child: LoadingState())));
+    }
+    if (inventory.error != null) {
+      return Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
+            child: Column(
+              children: [
+                const ScreenHeader(),
+                Expanded(
+                  child: Center(child: ErrorState(message: inventory.error!, onRetry: inventory.retry)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return Builder(
+      builder: (context) {
+        final item = inventory.inventoryById(itemId);
         if (item == null) {
           return const Scaffold(
             body: SafeArea(
@@ -87,7 +111,7 @@ class InventoryDetailScreen extends StatelessWidget {
                       tooltip: 'Edit',
                       onTap: () => Navigator.of(context).pushNamed(
                         AppRoutes.inventoryForm,
-                        arguments: InventoryFormArgs(itemId: item.id, batchId: item.batches.first.id),
+                        arguments: InventoryFormArgs(itemId: item.id, batchId: item.batches.isEmpty ? null : item.batches.first.id),
                       ),
                     ),
                   ],
@@ -243,6 +267,20 @@ class _AddToListSheet extends StatefulWidget {
 
 class _AddToListSheetState extends State<_AddToListSheet> {
   double _qty = 1;
+  bool _saving = false;
+
+  /// Writes a new shopping item to Firestore through ShoppingProvider.
+  Future<void> _add() async {
+    setState(() => _saving = true);
+    try {
+      await context.read<ShoppingProvider>().addItem(widget.item.name, _qty, widget.item.unit);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showErrorSnackBar(context, 'Could not add ${widget.item.name} to the list. Try again.');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -307,10 +345,7 @@ class _AddToListSheetState extends State<_AddToListSheet> {
                 Expanded(
                   child: AppButton(
                     label: 'Add to list',
-                    onPressed: () {
-                      HomeStore.instance.addShoppingItem(widget.item.name, _qty, widget.item.unit);
-                      Navigator.of(context).pop(true);
-                    },
+                    onPressed: _saving ? null : _add,
                   ),
                 ),
               ],

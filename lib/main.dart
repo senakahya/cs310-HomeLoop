@@ -9,7 +9,9 @@ import 'firebase_options.dart';
 import 'providers/auth_provider.dart';
 import 'providers/expense_provider.dart';
 import 'providers/household_provider.dart';
+import 'providers/inventory_provider.dart';
 import 'providers/profile_provider.dart';
+import 'providers/shopping_provider.dart';
 import 'routes/app_routes.dart';
 import 'screens/household/household_gate.dart';
 import 'services/household_session.dart';
@@ -35,13 +37,21 @@ Future<void> main() async {
 class HomeLoopApp extends StatefulWidget {
   final HouseholdProvider? households;
   final HouseholdSession? session;
-  const HomeLoopApp({super.key, this.households, this.session});
+
+  /// Inventory (S11–S14) and shopping list (S08–S09). Tests pass providers
+  /// that use a fake Firestore; the app creates its own.
+  final InventoryProvider? inventory;
+  final ShoppingProvider? shopping;
+  const HomeLoopApp(
+      {super.key, this.households, this.session, this.inventory, this.shopping});
   @override
   State<HomeLoopApp> createState() => _HomeLoopAppState();
 }
 
 class _HomeLoopAppState extends State<HomeLoopApp> {
   late final HouseholdProvider _homes;
+  late final InventoryProvider _inventory;
+  late final ShoppingProvider _shopping;
   late final HouseholdSession _session;
   StreamSubscription<String?>? _sessionSubscription;
   final _messenger = GlobalKey<ScaffoldMessengerState>();
@@ -53,6 +63,8 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
   void initState() {
     super.initState();
     _homes = widget.households ?? HouseholdProvider();
+    _inventory = widget.inventory ?? InventoryProvider();
+    _shopping = widget.shopping ?? ShoppingProvider();
     _session =
         widget.session ?? AuthHouseholdSession(context.read<AuthProvider>());
     _homes.addListener(_changed);
@@ -85,6 +97,10 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
     }
     HomeStore.instance.syncHouseholds(_homes.userId, _homes.account,
         _homes.households, _homes.household, _homes.members);
+    // Inventory and shopping follow the signed-in user's active household.
+    _inventory.bind(householdId: _homes.householdId);
+    _shopping.bind(
+        householdId: _homes.householdId, currentUserId: _homes.userId ?? '');
     final notice = _homes.takeNotice();
     final uid = _homes.userId;
     if (notice != null) {
@@ -104,6 +120,8 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
     unawaited(_sessionSubscription?.cancel());
     _homes.removeListener(_changed);
     if (widget.households == null) _homes.dispose();
+    if (widget.inventory == null) _inventory.dispose();
+    if (widget.shopping == null) _shopping.dispose();
     super.dispose();
   }
 
@@ -111,6 +129,8 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
   Widget build(BuildContext context) => MultiProvider(
         providers: [
           ChangeNotifierProvider.value(value: _homes),
+          ChangeNotifierProvider<InventoryProvider>.value(value: _inventory),
+          ChangeNotifierProvider<ShoppingProvider>.value(value: _shopping),
           Provider<HouseholdSession>.value(value: _session),
           // Expenses follow the signed-in user and the selected household:
           // whenever HouseholdProvider changes, ExpenseProvider is re-bound.

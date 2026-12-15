@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
 import '../../models/inventory_item.dart';
+import '../../providers/inventory_provider.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_text_styles.dart';
@@ -13,6 +14,7 @@ import '../../widgets/bottom_actions.dart';
 import '../../widgets/dialogs.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
 
 /// Arguments for S12. Empty = add new food; itemId + batchId = edit that batch.
 class InventoryFormArgs {
@@ -23,6 +25,7 @@ class InventoryFormArgs {
 
 /// S12 · Add / edit food in the inventory.
 /// The expiry date is optional: "No expiry date on package" disables it (S12·a).
+/// A valid form is saved to Firestore through InventoryProvider.
 class InventoryFormScreen extends StatefulWidget {
   final InventoryFormArgs args;
   const InventoryFormScreen({super.key, required this.args});
@@ -32,7 +35,6 @@ class InventoryFormScreen extends StatefulWidget {
 }
 
 class _InventoryFormScreenState extends State<InventoryFormScreen> {
-  final HomeStore store = HomeStore.instance;
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _quantity = TextEditingController();
@@ -41,6 +43,7 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
   DateTime? _expiry;
   bool _noExpiry = false;
   bool _submitted = false;
+  bool _saving = false;
 
   InventoryItem? _item;
   InventoryBatch? _batch;
@@ -52,7 +55,7 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
     super.initState();
     final itemId = widget.args.itemId;
     if (itemId != null) {
-      _item = store.inventoryById(itemId);
+      _item = context.read<InventoryProvider>().inventoryById(itemId);
       final item = _item;
       if (item != null && item.batches.isNotEmpty) {
         _batch = item.batches.firstWhere(
@@ -94,6 +97,7 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     setState(() => _submitted = true);
     final fieldsOk = _formKey.currentState!.validate();
     if (!fieldsOk || _expiryError != null) return;
@@ -101,22 +105,38 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
     final name = _name.text.trim();
     final qty = double.parse(_quantity.text.replaceAll(',', '.'));
     final expiry = _noExpiry ? null : _expiry;
+    final inventory = context.read<InventoryProvider>();
 
-    if (_isEdit) {
-      store.updateInventory(
-        item: _item!, batch: _batch!, name: name, quantity: qty,
-        unit: _unit, location: _location, expiry: expiry,
-      );
-    } else {
-      store.addInventory(name: name, quantity: qty, unit: _unit, location: _location, expiry: expiry);
+    setState(() => _saving = true);
+    try {
+      if (_isEdit) {
+        await inventory.updateFood(
+          item: _item!, batch: _batch!, name: name, quantity: qty,
+          unit: _unit, location: _location, expiry: expiry,
+        );
+      } else {
+        await inventory.addFood(name: name, quantity: qty, unit: _unit, location: _location, expiry: expiry);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        showErrorSnackBar(context, 'Could not save $name. Check your connection and try again.');
+      }
+      return;
     }
+    if (!mounted) return;
+    setState(() => _saving = false);
     await showSuccessDialog(
       context,
       title: _isEdit ? 'Changes saved' : 'Added to inventory',
       message: '$name · ${Fmt.qty(qty)} $_unit in the ${_location.label.toLowerCase()}'
           '${expiry == null ? ' (no expiry date).' : ', expires ${Fmt.dayYear(expiry)}.'}',
     );
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(_isEdit ? '$name updated' : '$name saved to inventory')),
+    );
+    Navigator.of(context).pop();
   }
 
   @override
@@ -214,7 +234,7 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
             ),
           ),
           const SizedBox(width: AppSpacing.md),
-          Expanded(child: AppButton(label: 'Save', onPressed: _save)),
+          Expanded(child: AppButton(label: _saving ? 'Saving…' : 'Save', onPressed: _saving ? null : _save)),
         ],
       ),
     );
