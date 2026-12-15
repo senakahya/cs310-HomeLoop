@@ -129,6 +129,69 @@ class ExpenseRepository {
     }
   }
 
+  // ---------------------------------------------------------------------
+  // Purchase confirmation (S10)
+  // ---------------------------------------------------------------------
+
+  /// Marks shopping items as bought and, if [expense] is given, records what
+  /// was paid as an expense – all in ONE Firestore transaction, so either
+  /// everything is saved or nothing is.
+  ///
+  /// The transaction first reads every item. If one was deleted or already
+  /// bought by someone else in the meantime, nothing is written, so the same
+  /// purchase can never be marked (or charged) twice.
+  Future<void> confirmPurchase(
+    String householdId, {
+    required List<String> itemIds,
+    required String buyerId,
+    required DateTime date,
+    Expense? expense,
+  }) async {
+    final itemRefs = [
+      for (final id in itemIds)
+        _db.doc(FirestorePaths.shoppingItem(householdId, id)),
+    ];
+    try {
+      await _db.runTransaction((tx) async {
+        // 1. Read first: a transaction must do all reads before any write.
+        for (final ref in itemRefs) {
+          final snap = await tx.get(ref);
+          final data = snap.data();
+          if (!snap.exists || data == null) {
+            throw const ExpenseRepositoryException(
+                'An item was removed from the list. Go back and try again.');
+          }
+          if (data['isPurchased'] == true) {
+            throw const ExpenseRepositoryException(
+                'Someone already bought one of these items. Check the list again.');
+          }
+        }
+
+        // 2. Optional expense, with an id created here so items can link to it.
+        String? expenseId;
+        if (expense != null) {
+          final expenseRef = _expenses(householdId).doc();
+          tx.set(expenseRef, expense.toMap());
+          expenseId = expenseRef.id;
+        }
+
+        // 3. Mark every item as bought (fields allowed by firestore.rules).
+        for (final ref in itemRefs) {
+          tx.update(ref, {
+            'isPurchased': true,
+            'boughtById': buyerId,
+            'purchasedOn': date,
+            if (expenseId != null) 'purchaseExpenseId': expenseId,
+          });
+        }
+      });
+    } on ExpenseRepositoryException {
+      rethrow;
+    } on FirebaseException catch (e) {
+      throw ExpenseRepositoryException(_friendly(e, 'confirm the purchase'));
+    }
+  }
+
   /// Turns a Firestore error code into a short message for the user.
   String _friendly(FirebaseException e, String action) {
     switch (e.code) {

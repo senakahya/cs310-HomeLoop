@@ -274,6 +274,39 @@ class ExpenseProvider extends ChangeNotifier {
   Future<void> deleteExpense(Expense expense) =>
       _repo.deleteExpense(_requireHousehold(), expense.id);
 
+  /// S10: marks shopping items as bought and, when [amount] is given, adds
+  /// the cost as a groceries expense paid by the buyer – in one transaction.
+  Future<void> confirmPurchase({
+    required List<String> itemIds,
+    required String buyerId,
+    required DateTime date,
+    double? amount,
+    String title = 'Shopping',
+  }) {
+    final householdId = _requireHousehold();
+    Expense? expense;
+    if (amount != null) {
+      expense = Expense(
+        id: '',
+        title: title,
+        amount: amount,
+        paidById: buyerId,
+        date: date,
+        category: ExpenseCategory.groceries,
+        addedById: _currentUserId,
+        // Everyone in the household shares it; the buyer must be included.
+        participantIds: <String>{..._memberIds, buyerId}.toList(),
+      );
+    }
+    return _repo.confirmPurchase(
+      householdId,
+      itemIds: itemIds,
+      buyerId: buyerId,
+      date: date,
+      expense: expense,
+    );
+  }
+
   /// S19: records a payment that was made outside the app.
   Future<void> recordPayment({
     required String fromId,
