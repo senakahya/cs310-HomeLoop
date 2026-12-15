@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
 import '../../models/expense.dart';
+import '../../providers/expense_provider.dart';
+import '../../providers/household_provider.dart';
+import '../../services/expense_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
 import '../../theme/app_text_styles.dart';
@@ -16,6 +19,7 @@ import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/member_avatar.dart';
+import 'expense_helpers.dart';
 
 /// S19 · Record a payment that was already made outside the app.
 /// "Record payment" opens the confirmation dialog S19·a.
@@ -28,11 +32,11 @@ class RecordPaymentScreen extends StatefulWidget {
 }
 
 class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
-  final HomeStore store = HomeStore.instance;
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _amount =
       TextEditingController(text: widget.payment.amount.toStringAsFixed(2));
   DateTime _date = Fmt.today();
+  bool _saving = false;
 
   @override
   void dispose() {
@@ -51,15 +55,16 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
   }
 
   Future<void> _record() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_saving || !_formKey.currentState!.validate()) return;
+    final homes = context.read<HouseholdProvider>();
     final amount = double.parse(_amount.text.replaceAll(',', '.'));
-    final from = store.memberById(widget.payment.fromId);
-    final to = store.memberById(widget.payment.toId);
+    final from = homes.memberById(widget.payment.fromId);
+    final to = homes.memberById(widget.payment.toId);
 
     final ok = await showConfirmDialog(
       context,
-      title: 'Record ${Fmt.moneyShort(amount, store.currency)} payment?',
-      message: '${from.name} → ${to.name}. Balances will update for everyone in ${store.household?.name ?? 'the household'}.',
+      title: 'Record ${Fmt.moneyShort(amount, homes.currency)} payment?',
+      message: '${from.name} → ${to.name}. Balances will update for everyone in ${homes.household?.name ?? 'the household'}.',
       confirmLabel: 'Record',
       header: Row(
         children: [
@@ -73,18 +78,37 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
       ),
     );
     if (!ok || !mounted) return;
-    store.recordPayment(from.id, to.id, amount, _date);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Payment recorded: ${from.name} → ${to.name}')),
-    );
-    Navigator.of(context).pop();
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    setState(() => _saving = true);
+    try {
+      // CREATE a settlement in Firestore; Balances (S18) recalculates by itself.
+      await context.read<ExpenseProvider>().recordPayment(
+            fromId: from.id,
+            toId: to.id,
+            amount: amount,
+            date: _date,
+          );
+      messenger.showSnackBar(SnackBar(
+        content: Text('Payment recorded: ${from.name} → ${to.name}'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      navigator.pop();
+    } on ExpenseRepositoryException catch (e) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(e.message),
+        behavior: SnackBarBehavior.floating,
+      ));
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final from = store.memberById(widget.payment.fromId);
-    final to = store.memberById(widget.payment.toId);
-    String who(String name, String id) => id == store.currentUserId ? '$name (you)' : name;
+    final homes = context.watch<HouseholdProvider>();
+    final from = homes.memberById(widget.payment.fromId);
+    final to = homes.memberById(widget.payment.toId);
+    String who(String name, String id) => id == homes.userId ? '$name (you)' : name;
 
     return Scaffold(
       body: SafeArea(
@@ -109,7 +133,7 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
               AppTextField(
                 label: 'Amount',
                 controller: _amount,
-                prefixText: '${store.currency} ',
+                prefixText: '${homes.currency} ',
                 icon: Icons.payments_outlined,
                 helper: 'Suggested amount. You can record a partial payment.',
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -119,7 +143,7 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
                   if (value == null) return 'Enter the amount';
                   if (value <= 0) return 'Amount must be more than 0';
                   if (value > widget.payment.amount + 0.001) {
-                    return 'Can be at most ${Fmt.money(widget.payment.amount, store.currency)}';
+                    return 'Can be at most ${Fmt.money(widget.payment.amount, homes.currency)}';
                   }
                   return null;
                 },
@@ -144,7 +168,13 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
             ),
           ),
           const SizedBox(width: AppSpacing.md),
-          Expanded(flex: 2, child: AppButton(label: 'Record payment', onPressed: _record)),
+          Expanded(
+            flex: 2,
+            child: AppButton(
+              label: _saving ? 'Saving…' : 'Record payment',
+              onPressed: _saving ? null : _record,
+            ),
+          ),
         ],
       ),
     );
