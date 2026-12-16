@@ -1,6 +1,6 @@
+import '../models/inventory_item.dart';
 import '../models/recipe.dart';
 import 'formatters.dart';
-import 'home_store.dart';
 
 /// Thrown when the assistant cannot be reached (S20·a).
 class RecipeAssistantUnavailable implements Exception {
@@ -18,9 +18,9 @@ class AssistantReply {
 /// Recipe ideas based on the kitchen inventory (proposal feature 7).
 ///
 /// Step 3: the recipes come from the Firestore catalog (RecipeProvider) and
-/// are passed in by the screen. The assistant ranks them so that food which
-/// expires soon is used first. A later step can swap the ranking for Gemini
-/// without changing the screens.
+/// the food from the household's Firestore inventory (InventoryProvider).
+/// The screens pass both in, so this class keeps no data of its own and only
+/// ranks the recipes: food that expires soon is used first.
 class RecipeAssistant {
   RecipeAssistant._();
 
@@ -29,26 +29,20 @@ class RecipeAssistant {
   /// Demo switch to show the "no connection" state (S20·a).
   bool simulateOffline = false;
 
-  final HomeStore _store = HomeStore.instance;
-
-  /// Checks which ingredients of [recipe] are at home and which expire soon.
-  RecipeMatch match(Recipe recipe) {
+  /// Checks which ingredients of [recipe] are in [inventory] and which of
+  /// them expire soon. Expired food is never suggested: it counts as missing.
+  RecipeMatch match(Recipe recipe, List<InventoryItem> inventory) {
     final available = <RecipeIngredient>[];
     final missing = <RecipeIngredient>[];
     final expiring = <String>[];
     for (final ingredient in recipe.ingredients) {
-      final item = _store.inventory.where(
-        (i) => i.name.toLowerCase() == ingredient.name.toLowerCase(),
-      );
-      // Expired food is never suggested: it counts as missing.
-      if (item.isEmpty || _isExpired(item.first.nextExpiry)) {
+      final item = _find(inventory, ingredient.name);
+      if (item == null || item.totalQuantity <= 0 || _isExpired(item.nextExpiry)) {
         missing.add(ingredient);
         continue;
       }
       available.add(ingredient);
-      if (_expiresSoon(item.first.nextExpiry)) {
-        expiring.add(ingredient.name);
-      }
+      if (_expiresSoon(item.nextExpiry)) expiring.add(ingredient.name);
     }
     return RecipeMatch(
       recipe: recipe,
@@ -59,8 +53,10 @@ class RecipeAssistant {
   }
 
   /// Recipes ranked for today: expiring food first, then fewest missing items.
+  /// Recipes that use nothing from the kitchen are left out.
   List<RecipeMatch> rank(
-    List<Recipe> catalog, {
+    List<Recipe> catalog,
+    List<InventoryItem> inventory, {
     bool vegetarianOnly = false,
     bool quickOnly = false,
   }) {
@@ -68,7 +64,7 @@ class RecipeAssistant {
     for (final recipe in catalog) {
       if (vegetarianOnly && !recipe.vegetarian) continue;
       if (quickOnly && recipe.minutes > 20) continue;
-      final m = match(recipe);
+      final m = match(recipe, inventory);
       if (m.available.isEmpty) continue;
       matches.add(m);
     }
@@ -79,21 +75,32 @@ class RecipeAssistant {
   }
 
   /// First message when the screen opens.
-  Future<AssistantReply> welcome(List<Recipe> catalog) async {
+  Future<AssistantReply> welcome(List<Recipe> catalog, List<InventoryItem> inventory) async {
     await _fakeNetworkDelay();
-    final expiring = _store.expiringSoon.where((i) => !_isExpired(i.nextExpiry)).toList();
-    final expired = _store.expiringSoon.where((i) => _isExpired(i.nextExpiry)).toList();
-    final ideas = rank(catalog).take(2).toList();
-    final expiredNote = expired.isEmpty
-        ? ''
-        : ' ${expired.map((i) => i.name).join(', ')} ${expired.length == 1 ? 'has' : 'have'} expired, so I left ${expired.length == 1 ? 'it' : 'them'} out.';
     if (catalog.isEmpty) {
       return const AssistantReply('There are no recipes in the catalog yet.', []);
     }
-    if (_store.inventory.isEmpty) {
+    if (inventory.isEmpty) {
       return const AssistantReply(
         'Your inventory is empty. Add the food you have at home and I will suggest recipes.',
         [],
+      );
+    }
+    final dated = inventory.where((i) => i.nextExpiry != null).toList()
+      ..sort((a, b) => a.nextExpiry!.compareTo(b.nextExpiry!));
+    final expiring = dated.where((i) => _expiresSoon(i.nextExpiry)).toList();
+    final expired = dated.where((i) => _isExpired(i.nextExpiry)).toList();
+    final ideas = rank(catalog, inventory).take(2).toList();
+    final expiredNote = expired.isEmpty
+        ? ''
+        : ' ${expired.map((i) => i.name).join(', ')} '
+            '${expired.length == 1 ? 'has' : 'have'} expired, so I left '
+            '${expired.length == 1 ? 'it' : 'them'} out.';
+    if (ideas.isEmpty) {
+      return AssistantReply(
+        'None of the recipes uses the food you have right now.$expiredNote '
+        'Add more food to your inventory and ask again.',
+        const [],
       );
     }
     if (expiring.isEmpty) {
@@ -109,7 +116,8 @@ class RecipeAssistant {
   /// Answers a typed question or a quick filter.
   Future<AssistantReply> ask(
     String question,
-    List<Recipe> catalog, {
+    List<Recipe> catalog,
+    List<InventoryItem> inventory, {
     List<String> alreadyShown = const [],
   }) async {
     await _fakeNetworkDelay();
@@ -118,7 +126,7 @@ class RecipeAssistant {
         q.contains('without meat') || q.contains('no meat');
     final quick = q.contains('quick') || q.contains('fast') || q.contains('20 min');
 
-    var ideas = rank(catalog, vegetarianOnly: vegetarian, quickOnly: quick);
+    var ideas = rank(catalog, inventory, vegetarianOnly: vegetarian, quickOnly: quick);
     final fresh = ideas.where((m) => !alreadyShown.contains(m.recipe.id)).toList();
     if (fresh.isNotEmpty) ideas = fresh;
     ideas = ideas.take(2).toList();
@@ -140,6 +148,15 @@ class RecipeAssistant {
       intro = 'These use the food that expires first:';
     }
     return AssistantReply(intro, ideas);
+  }
+
+  /// Same product, ignoring upper/lower case and extra spaces.
+  static InventoryItem? _find(List<InventoryItem> inventory, String name) {
+    final key = name.trim().toLowerCase();
+    for (final item in inventory) {
+      if (item.name.trim().toLowerCase() == key) return item;
+    }
+    return null;
   }
 
   static bool _isExpired(DateTime? d) => d != null && Fmt.daysFromToday(d) < 0;
