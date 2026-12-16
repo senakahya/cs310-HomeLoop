@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/services.dart' show rootBundle;
 
+import '../data/firestore_paths.dart';
 import '../models/recipe.dart';
 
-/// Thrown when the recipe catalog cannot be loaded or saved.
+/// Thrown when recipe data cannot be read or saved.
 /// [message] is short and safe to show on screen.
 class RecipeLoadException implements Exception {
   final String message;
@@ -16,26 +16,36 @@ class RecipeLoadException implements Exception {
   String toString() => 'RecipeLoadException: $message';
 }
 
-/// All Firestore access for the shared recipe catalog (collection `recipes`).
-/// Widgets never talk to Firestore directly; they go through RecipeProvider,
-/// which uses this class.
+/// All Firestore access for recipes (docs/firestore_schema.md, 3.9 and 3.10):
+///
+/// * `recipes/{recipeId}` – the shared catalog. Signed-in users may only read
+///   it; it is filled with `tool/seed_recipes.py`, not by the app.
+/// * `users/{uid}/savedRecipes/{recipeId}` – the user's saved recipes,
+///   `{ savedAt: server timestamp }`. Only the owner can read and write them.
+///
+/// Widgets never use this class directly; they go through RecipeProvider.
 class RecipeRepository {
   RecipeRepository({FirebaseFirestore? firestore}) : _firestore = firestore;
 
   final FirebaseFirestore? _firestore;
-
-  static const String collectionName = 'recipes';
-  static const String demoAsset = 'assets/data/recipes.json';
   static const Duration _timeout = Duration(seconds: 12);
 
-  CollectionReference<Map<String, dynamic>> get _recipes =>
-      (_firestore ?? FirebaseFirestore.instance).collection(collectionName);
+  /// Looked up only when data is read or written, so creating the provider
+  /// (for example in widget tests) does not need a Firebase app.
+  FirebaseFirestore get _db => _firestore ?? FirebaseFirestore.instance;
 
+  CollectionReference<Map<String, dynamic>> get _catalog =>
+      _db.collection(FirestorePaths.recipes);
+
+  CollectionReference<Map<String, dynamic>> _saved(String uid) =>
+      _db.collection(FirestorePaths.userSavedRecipes(uid));
+
+  // ---------------------------------------------------------------- catalog
   /// Reads every recipe and converts it into a [Recipe] object.
   /// Documents without ingredients are skipped; the rest is sorted by title.
   Future<List<Recipe>> fetchRecipes() async {
     try {
-      final snapshot = await _recipes.get().timeout(_timeout);
+      final snapshot = await _catalog.get().timeout(_timeout);
       final recipes = snapshot.docs
           .map((doc) => Recipe.fromMap(doc.id, doc.data()))
           .where((r) => r.isUsable)
@@ -43,32 +53,50 @@ class RecipeRepository {
         ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
       return recipes;
     } on TimeoutException {
-      throw const RecipeLoadException('Loading recipes took too long. Check your connection and try again.');
+      throw const RecipeLoadException(
+          'Loading recipes took too long. Check your connection and try again.');
     } on FirebaseException catch (e) {
-      throw RecipeLoadException(_messageFor(e.code));
+      throw RecipeLoadException(_messageFor(e.code, 'Recipes could not be loaded'));
     }
   }
 
-  /// Writes the demo recipes from [demoAsset] into Firestore.
-  /// Each recipe keeps its id, so running it twice does not create copies.
-  /// Returns how many recipes were written.
-  Future<int> importDemoRecipes() async {
-    final recipes = parseRecipesJson(await rootBundle.loadString(demoAsset));
+  // ----------------------------------------------------------- saved recipes
+  /// Live set of recipe IDs that [uid] has saved.
+  Stream<Set<String>> watchSavedIds(String uid) {
+    return _saved(uid)
+        .snapshots()
+        .map((snapshot) => {for (final doc in snapshot.docs) doc.id});
+  }
+
+  /// Saves a recipe for [uid]. The document ID is the recipe ID, so saving
+  /// twice keeps one document.
+  Future<void> saveRecipe(String uid, String recipeId) async {
     try {
-      final batch = (_firestore ?? FirebaseFirestore.instance).batch();
-      for (final recipe in recipes) {
-        batch.set(_recipes.doc(recipe.id), recipe.toMap());
-      }
-      await batch.commit().timeout(_timeout);
-      return recipes.length;
+      await _db
+          .doc(FirestorePaths.userSavedRecipe(uid, recipeId))
+          .set({'savedAt': FieldValue.serverTimestamp()}).timeout(_timeout);
     } on TimeoutException {
-      throw const RecipeLoadException('Saving the demo recipes took too long. Try again.');
+      throw const RecipeLoadException('Saving took too long. Try again.');
     } on FirebaseException catch (e) {
-      throw RecipeLoadException(_messageFor(e.code));
+      throw RecipeLoadException(_messageFor(e.code, 'The recipe could not be saved'));
     }
   }
 
-  /// Parses `{"recipes": [ {"id": ..., "title": ..., ...}, ... ]}`.
+  /// Removes a saved recipe of [uid]. The catalog itself is not changed.
+  Future<void> unsaveRecipe(String uid, String recipeId) async {
+    try {
+      await _db.doc(FirestorePaths.userSavedRecipe(uid, recipeId)).delete().timeout(_timeout);
+    } on TimeoutException {
+      throw const RecipeLoadException('Removing took too long. Try again.');
+    } on FirebaseException catch (e) {
+      throw RecipeLoadException(_messageFor(e.code, 'The recipe could not be removed'));
+    }
+  }
+
+  // ------------------------------------------------------------------ seed
+  /// Parses the seed file `tool/recipes_seed.json`:
+  /// `{"recipes": [ {"id": ..., "title": ..., ...}, ... ]}`.
+  /// Used by the tests; the seed script reads the same file.
   static List<Recipe> parseRecipesJson(String source) {
     final decoded = jsonDecode(source);
     final list = decoded is Map ? decoded['recipes'] : decoded;
@@ -85,16 +113,16 @@ class RecipeRepository {
     return recipes;
   }
 
-  static String _messageFor(String code) {
+  static String _messageFor(String code, String fallback) {
     switch (code) {
       case 'permission-denied':
-        return 'You do not have permission to read the recipes.';
+        return 'You do not have permission to do this. Please sign in again.';
       case 'unavailable':
         return 'No connection to the server. Check your internet and try again.';
       case 'deadline-exceeded':
         return 'The server took too long to answer. Try again.';
       default:
-        return 'Recipes could not be loaded ($code).';
+        return '$fallback ($code).';
     }
   }
 }
