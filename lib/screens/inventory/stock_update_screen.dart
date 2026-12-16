@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
 import '../../models/inventory_item.dart';
+import '../../providers/inventory_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -12,6 +13,7 @@ import '../../widgets/app_card.dart';
 import '../../widgets/bottom_actions.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
 
 class StockUpdateArgs {
   final String itemId;
@@ -21,6 +23,7 @@ class StockUpdateArgs {
 }
 
 /// S14 · Update stock – how much of a batch was consumed or discarded.
+/// The new quantity is written to Firestore through InventoryProvider.
 class StockUpdateScreen extends StatefulWidget {
   final StockUpdateArgs args;
   const StockUpdateScreen({super.key, required this.args});
@@ -30,11 +33,11 @@ class StockUpdateScreen extends StatefulWidget {
 }
 
 class _StockUpdateScreenState extends State<StockUpdateScreen> {
-  final HomeStore store = HomeStore.instance;
   late bool _discarded = widget.args.discard;
   InventoryItem? _item;
   InventoryBatch? _batch;
   double _amount = 1;
+  bool _saving = false;
 
   /// Step of the − / + buttons depends on the unit.
   double get _step {
@@ -53,7 +56,7 @@ class _StockUpdateScreenState extends State<StockUpdateScreen> {
   @override
   void initState() {
     super.initState();
-    _item = store.inventoryById(widget.args.itemId);
+    _item = context.read<InventoryProvider>().inventoryById(widget.args.itemId);
     final item = _item;
     if (item != null) {
       for (final b in item.batches) {
@@ -64,9 +67,19 @@ class _StockUpdateScreenState extends State<StockUpdateScreen> {
     _amount = _step <= available ? _step : available;
   }
 
-  void _update() {
+  Future<void> _update() async {
     final item = _item!;
-    final used = store.useStock(item, _batch!, _amount);
+    setState(() => _saving = true);
+    bool used = false;
+    try {
+      used = await context.read<InventoryProvider>().useStock(item, _batch!, _amount);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showErrorSnackBar(context, 'Could not update ${item.name}. Check your connection and try again.');
+      return;
+    }
+    if (!mounted) return;
     final verb = _discarded ? 'discarded' : 'consumed';
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(used
@@ -179,7 +192,9 @@ class _StockUpdateScreenState extends State<StockUpdateScreen> {
             ),
           ),
           const SizedBox(width: AppSpacing.md),
-          Expanded(child: AppButton(label: 'Update stock', onPressed: _update)),
+          Expanded(
+            child: AppButton(label: _saving ? 'Saving…' : 'Update stock', onPressed: _saving ? null : _update),
+          ),
         ],
       ),
     );

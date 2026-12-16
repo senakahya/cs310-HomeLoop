@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
+import '../../models/member.dart';
 import '../../models/shopping_item.dart';
+import '../../providers/household_provider.dart';
+import '../../providers/shopping_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -11,11 +14,14 @@ import '../../widgets/app_button.dart';
 import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
+import '../../widgets/load_states.dart';
 import '../../widgets/member_avatar.dart';
 
 /// S08 · Shared shopping list.
 /// Items are shown with Card widgets. Swipe an item to the left to remove it
 /// (with Undo). Select items and tap "Mark as purchased" to open S10.
+/// The list comes from Firestore through ShoppingProvider; member names and the
+/// household name come from HouseholdProvider.
 class ShoppingListScreen extends StatefulWidget {
   const ShoppingListScreen({super.key});
 
@@ -24,19 +30,42 @@ class ShoppingListScreen extends StatefulWidget {
 }
 
 class _ShoppingListScreenState extends State<ShoppingListScreen> {
-  final HomeStore store = HomeStore.instance;
   final Set<String> _selected = {};
   bool _showPurchased = false;
 
-  void _remove(ShoppingItem item) {
-    _selected.remove(item.id);
-    final index = store.removeShoppingItem(item);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text('${item.name} removed'),
-        action: SnackBarAction(label: 'Undo', onPressed: () => store.restoreShoppingItem(item, index)),
-      ));
+  /// Ids swiped away but maybe not yet gone from the Firestore stream.
+  final Set<String> _hidden = {};
+
+  Future<void> _remove(ShoppingItem item) async {
+    final shopping = context.read<ShoppingProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _selected.remove(item.id);
+      _hidden.add(item.id);
+    });
+    try {
+      final backup = await shopping.removeItem(item);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text('${item.name} removed'),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              if (mounted) setState(() => _hidden.remove(item.id));
+              try {
+                await shopping.restoreItem(backup);
+              } catch (_) {
+                if (mounted) showErrorSnackBar(context, 'Could not restore ${item.name}.');
+              }
+            },
+          ),
+        ));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _hidden.remove(item.id));
+      showErrorSnackBar(context, 'Could not remove ${item.name}. Try again.');
+    }
   }
 
   Future<void> _markPurchased() async {
@@ -56,15 +85,19 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final shopping = context.watch<ShoppingProvider>();
+    final homes = context.watch<HouseholdProvider>();
     return SafeArea(
       bottom: false,
-      child: ListenableBuilder(
-        listenable: store,
-        builder: (context, _) {
-          final toBuy = store.toBuy;
-          final purchased = store.purchased;
-          _selected.removeWhere((id) => !toBuy.any((i) => i.id == id));
+      child: Builder(
+        builder: (context) {
+          final toBuy = shopping.toBuy.where((i) => !_hidden.contains(i.id)).toList();
+          final purchased = shopping.purchased.where((i) => !_hidden.contains(i.id)).toList();
+          if (!shopping.isLoading) {
+            _selected.removeWhere((id) => !toBuy.any((i) => i.id == id));
+          }
           final items = _showPurchased ? purchased : toBuy;
+          final ready = shopping.hasHousehold && !shopping.isLoading && shopping.error == null;
 
           return Stack(
             children: [
@@ -84,7 +117,7 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            'Synced · ${store.household?.name ?? ''}',
+                            'Synced · ${homes.household?.name ?? ''}',
                             overflow: TextOverflow.ellipsis,
                             style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w600, fontSize: 13),
                           ),
@@ -93,60 +126,71 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                     ),
                     trailing: CircleIconButton(icon: Icons.add_rounded, dark: true, tooltip: 'Add item', onTap: _openForm),
                   ),
-                  Row(
-                    children: [
-                      PillChip(
-                        label: 'To buy · ${toBuy.length}',
-                        selected: !_showPurchased,
-                        onTap: () => setState(() => _showPurchased = false),
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      PillChip(
-                        label: 'Purchased · ${purchased.length}',
-                        selected: _showPurchased,
-                        onTap: () => setState(() => _showPurchased = true),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  if (items.isEmpty && !_showPurchased)
-                    EmptyState( // S08·a
-                      icon: Icons.shopping_basket_outlined,
-                      title: 'Your list is empty',
-                      message: 'Add something the household needs. Everyone sees changes instantly.',
-                      buttonLabel: 'Add first item',
-                      onPressed: _openForm,
-                    )
-                  else if (items.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 40),
-                      child: Text('No purchases yet.', textAlign: TextAlign.center, style: AppTextStyles.bodyMuted),
+                  if (!shopping.hasHousehold)
+                    const NoHouseholdState()
+                  else if (shopping.isLoading)
+                    const LoadingState(message: 'Loading the shopping list…')
+                  else if (shopping.error != null)
+                    ErrorState(message: shopping.error!, onRetry: shopping.retry),
+                  if (ready) ...[
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        PillChip(
+                          label: 'To buy · ${toBuy.length}',
+                          selected: !_showPurchased,
+                          onTap: () => setState(() => _showPurchased = false),
+                        ),
+                        PillChip(
+                          label: 'Purchased · ${purchased.length}',
+                          selected: _showPurchased,
+                          onTap: () => setState(() => _showPurchased = true),
+                        ),
+                      ],
                     ),
-                  for (final item in items)
-                    Dismissible(
-                      key: ValueKey(item.id),
-                      direction: DismissDirection.endToStart,
-                      background: const _DeleteBackground(),
-                      onDismissed: (_) => _remove(item),
-                      child: _ShoppingCard(
-                        item: item,
-                        selected: _selected.contains(item.id),
-                        onToggle: item.isPurchased
-                            ? null
-                            : () => setState(() {
-                                  if (!_selected.remove(item.id)) _selected.add(item.id);
-                                }),
-                        onTap: item.isPurchased ? null : () => _openForm(item),
+                    const SizedBox(height: AppSpacing.md),
+                    if (items.isEmpty && !_showPurchased)
+                      EmptyState( // S08·a
+                        icon: Icons.shopping_basket_outlined,
+                        title: 'Your list is empty',
+                        message: 'Add something the household needs. Everyone sees changes instantly.',
+                        buttonLabel: 'Add first item',
+                        onPressed: _openForm,
+                      )
+                    else if (items.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 40),
+                        child: Text('No purchases yet.', textAlign: TextAlign.center, style: AppTextStyles.bodyMuted),
                       ),
-                    ),
-                  if (items.isNotEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: AppSpacing.xs, left: AppSpacing.xs),
-                      child: Text('Swipe left to remove an item.', style: AppTextStyles.caption),
-                    ),
+                    for (final item in items)
+                      Dismissible(
+                        key: ValueKey(item.id),
+                        direction: DismissDirection.endToStart,
+                        background: const _DeleteBackground(),
+                        onDismissed: (_) => _remove(item),
+                        child: _ShoppingCard(
+                          item: item,
+                          currentUserId: shopping.currentUserId,
+                          members: homes.members,
+                          selected: _selected.contains(item.id),
+                          onToggle: item.isPurchased
+                              ? null
+                              : () => setState(() {
+                                    if (!_selected.remove(item.id)) _selected.add(item.id);
+                                  }),
+                          onTap: item.isPurchased ? null : () => _openForm(item),
+                        ),
+                      ),
+                    if (items.isNotEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(top: AppSpacing.xs, left: AppSpacing.xs),
+                        child: Text('Swipe left to remove an item.', style: AppTextStyles.caption),
+                      ),
+                  ],
                 ],
               ),
-              if (_selected.isNotEmpty)
+              if (ready && _selected.isNotEmpty)
                 Positioned(
                   left: AppSpacing.lg,
                   right: AppSpacing.lg,
@@ -166,15 +210,33 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
 
 class _ShoppingCard extends StatelessWidget {
   final ShoppingItem item;
+  final String currentUserId;
+  final List<Member> members;
   final bool selected;
   final VoidCallback? onToggle;
   final VoidCallback? onTap;
 
-  const _ShoppingCard({required this.item, required this.selected, this.onToggle, this.onTap});
+  const _ShoppingCard({
+    required this.item,
+    required this.currentUserId,
+    required this.members,
+    required this.selected,
+    this.onToggle,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final store = HomeStore.instance;
+    Member memberById(String id) => members.firstWhere(
+          (m) => m.id == id,
+          orElse: () => Member(id: id, name: 'Former member', colorHex: '9DA49F'),
+        );
+    String nameOf(String memberId) {
+      if (memberId.isEmpty) return 'someone';
+      if (memberId == currentUserId) return 'you';
+      return memberById(memberId).name;
+    }
+
     final purchased = item.isPurchased;
     return Card(
       color: AppColors.surface,
@@ -208,11 +270,11 @@ class _ShoppingCard extends StatelessWidget {
                     if (purchased && item.boughtById != null)
                       Row(
                         children: [
-                          MemberAvatar(member: store.memberById(item.boughtById!), size: 16),
+                          MemberAvatar(member: memberById(item.boughtById!), size: 16),
                           const SizedBox(width: 5),
                           Flexible(
                             child: Text(
-                              'Bought by ${store.displayName(item.boughtById!)} · ${Fmt.day(item.purchasedOn ?? DateTime.now())}',
+                              'Bought by ${nameOf(item.boughtById!)} · ${Fmt.day(item.purchasedOn ?? DateTime.now())}',
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.caption,
                             ),
@@ -220,7 +282,7 @@ class _ShoppingCard extends StatelessWidget {
                         ],
                       )
                     else
-                      Text('Added by ${store.displayName(item.addedById)}', style: AppTextStyles.caption),
+                      Text('Added by ${nameOf(item.addedById)}', style: AppTextStyles.caption),
                   ],
                 ),
               ),
