@@ -183,6 +183,32 @@ sample records. Those modules' persistence remains with their respective owners.
 See [household integration notes](docs/household_integration.md) for the Provider
 interface, Firestore paths, rules tests and the remaining team integration work.
 
+### Recipes (Step 3)
+
+Recipe ideas (S20), recipe detail (S21) and saved recipes read Firestore
+through `RecipeRepository` and `RecipeProvider`:
+
+- `recipes/{recipeId}` is the shared catalog. Signed-in users can only read it.
+  It is filled once with the seed script below; the app never writes it.
+- `users/{uid}/savedRecipes/{recipeId}` stores the recipes a user bookmarked
+  (`savedAt` server time). Swipe a saved recipe to remove it.
+- Suggestions compare the catalog with the household's Firestore inventory
+  (`InventoryProvider`); "Add missing to shopping list" writes through
+  `ShoppingProvider`.
+- Home (S06) reads its cards from `ExpenseProvider`, `ShoppingProvider` and
+  `InventoryProvider`, with loading and error states on each card.
+
+Seeding the catalog (once per Firebase project):
+
+```sh
+python3 -m pip install firebase-admin
+python3 tool/seed_recipes.py --dry-run
+python3 tool/seed_recipes.py --key ~/Downloads/homeloop-service-account.json
+```
+
+Create the key in Firebase console → Project settings → Service accounts →
+Generate new private key, and keep it outside the repository.
+
 ### Launch the app
 
 Developed with Flutter 3.47.7 (stable). Open the repository root in Android
