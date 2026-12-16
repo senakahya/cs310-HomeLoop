@@ -19,6 +19,7 @@ import '../screens/inventory/stock_update_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/recipes/recipe_detail_screen.dart';
 import '../screens/recipes/recipe_ideas_screen.dart';
+import '../screens/recipes/saved_recipes_screen.dart';
 import '../screens/shell/main_shell.dart';
 import '../screens/shopping/confirm_purchase_screen.dart';
 import '../screens/shopping/shopping_item_form_screen.dart';
@@ -49,6 +50,7 @@ class AppRoutes {
 
   static const recipeIdeas = '/recipes'; // S20
   static const recipeDetail = '/recipes/detail'; // S21
+  static const savedRecipes = '/recipes/saved'; // S21·b
 
   static final mainRoutes = <String, WidgetBuilder>{
     profile: (_) => const ProfileScreen(),
@@ -118,9 +120,10 @@ class AppRoutes {
     },
   };
 
-  /// S20–S21 · Recipe ideas (AI assistant, placeholder data in Step 2.2).
+  /// S20–S21 · Recipe ideas, recipe detail and saved recipes (Firestore).
   static final recipeRoutes = <String, WidgetBuilder>{
     recipeIdeas: (_) => const RecipeIdeasScreen(),
+    savedRecipes: (_) => const SavedRecipesScreen(),
     recipeDetail: (context) {
       final args = ModalRoute.of(context)?.settings.arguments;
       return args is Recipe ? RecipeDetailScreen(recipe: args) : const RecipeIdeasScreen();

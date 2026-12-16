@@ -11,6 +11,7 @@ import 'providers/expense_provider.dart';
 import 'providers/household_provider.dart';
 import 'providers/inventory_provider.dart';
 import 'providers/profile_provider.dart';
+import 'providers/recipe_provider.dart';
 import 'providers/shopping_provider.dart';
 import 'routes/app_routes.dart';
 import 'screens/household/household_gate.dart';
@@ -46,8 +47,18 @@ class HomeLoopApp extends StatefulWidget {
   /// Expenses and balances (S15–S19). Tests pass a provider that uses a fake
   /// Firestore; the app creates its own.
   final ExpenseProvider? expenses;
+
+  /// Recipe catalog and saved recipes (S20, S21). Tests pass a provider that
+  /// uses a fake Firestore; the app creates its own.
+  final RecipeProvider? recipes;
   const HomeLoopApp(
-      {super.key, this.households, this.session, this.inventory, this.shopping, this.expenses});
+      {super.key,
+      this.households,
+      this.session,
+      this.inventory,
+      this.shopping,
+      this.expenses,
+      this.recipes});
   @override
   State<HomeLoopApp> createState() => _HomeLoopAppState();
 }
@@ -146,6 +157,13 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
                 currentUserId: homes.userId ?? '',
                 memberIds: [for (final m in homes.members) m.id],
               ),
+          ),
+          // Recipes: the catalog is shared, saved recipes belong to the
+          // signed-in user, so the provider follows HouseholdProvider.userId.
+          ChangeNotifierProxyProvider<HouseholdProvider, RecipeProvider>(
+            create: (_) => widget.recipes ?? RecipeProvider(),
+            update: (_, homes, recipes) =>
+                (recipes ?? RecipeProvider())..bindUser(homes.userId),
           ),
         ],
         child: ListenableBuilder(

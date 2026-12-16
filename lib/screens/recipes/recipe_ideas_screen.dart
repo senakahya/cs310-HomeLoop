@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/formatters.dart';
-import '../../data/home_store.dart';
 import '../../data/recipe_assistant.dart';
 import '../../models/recipe.dart';
+import '../../providers/inventory_provider.dart';
+import '../../providers/recipe_provider.dart';
 import '../../routes/app_routes.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -26,6 +28,9 @@ class _ChatMessage {
 }
 
 /// S20 · Recipe ideas – chat with the recipe assistant.
+/// The recipes come from the Firestore catalog ([RecipeProvider]) and the
+/// food from the household's Firestore inventory ([InventoryProvider]).
+/// While either of them loads, is empty or fails, a matching state is shown.
 /// Food that expires soon is used first. When the assistant cannot be
 /// reached, the "unavailable" state S20·a is shown instead.
 class RecipeIdeasScreen extends StatefulWidget {
@@ -37,13 +42,15 @@ class RecipeIdeasScreen extends StatefulWidget {
 
 class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
   final RecipeAssistant _assistant = RecipeAssistant.instance;
-  final HomeStore _store = HomeStore.instance;
   final TextEditingController _input = TextEditingController();
   final ScrollController _scroll = ScrollController();
   final List<_ChatMessage> _messages = [];
 
   bool _thinking = false;
   bool _unavailable = false;
+
+  /// True once the first assistant message was requested for this visit.
+  bool _welcomed = false;
 
   static const List<String> _quickPrompts = [
     'Something vegetarian',
@@ -54,7 +61,23 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
   @override
   void initState() {
     super.initState();
-    _loadWelcome();
+    // context.read is not allowed inside initState itself, so start after
+    // the first frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  Future<void> _start() async {
+    // Loads the catalog (once per app run) and the user's saved recipes.
+    await context.read<RecipeProvider>().ensureLoaded();
+  }
+
+  /// "Try again" for the catalog or the kitchen inventory.
+  Future<void> _retry() async {
+    setState(() => _welcomed = false);
+    final recipes = context.read<RecipeProvider>();
+    final inventory = context.read<InventoryProvider>();
+    if (inventory.error != null) inventory.retry();
+    if (recipes.status == RecipeStatus.error || recipes.isEmpty) await recipes.load();
   }
 
   @override
@@ -73,7 +96,10 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
       _unavailable = false;
     });
     try {
-      final reply = await _assistant.welcome();
+      final reply = await _assistant.welcome(
+        context.read<RecipeProvider>().recipes,
+        context.read<InventoryProvider>().items,
+      );
       if (!mounted) return;
       setState(() {
         _messages
@@ -97,7 +123,12 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
     });
     _scrollToEnd();
     try {
-      final reply = await _assistant.ask(question, alreadyShown: _shownIds);
+      final reply = await _assistant.ask(
+        question,
+        context.read<RecipeProvider>().recipes,
+        context.read<InventoryProvider>().items,
+        alreadyShown: _shownIds,
+      );
       if (!mounted) return;
       setState(() => _messages.add(_ChatMessage(fromUser: false, text: reply.message, recipes: reply.recipes)));
     } on RecipeAssistantUnavailable {
@@ -135,6 +166,18 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final catalog = context.watch<RecipeProvider>();
+    final inventory = context.watch<InventoryProvider>();
+    final catalogReady = catalog.status == RecipeStatus.ready && catalog.recipes.isNotEmpty;
+    final kitchenReady = !inventory.isLoading && inventory.error == null;
+    final ready = catalogReady && kitchenReady;
+    if (ready && !_welcomed) {
+      // Both data sources are loaded: ask for the first suggestions once.
+      _welcomed = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadWelcome();
+      });
+    }
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -144,6 +187,11 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
               child: ScreenHeader(
                 title: 'Recipe ideas',
                 actions: [
+                  IconButton(
+                    tooltip: 'Saved recipes',
+                    icon: const Icon(Icons.bookmark_outline_rounded),
+                    onPressed: () => Navigator.of(context).pushNamed(AppRoutes.savedRecipes),
+                  ),
                   PopupMenuButton<String>(
                     tooltip: 'Demo options',
                     icon: const Icon(Icons.more_vert_rounded),
@@ -161,16 +209,23 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
               ),
             ),
             Expanded(
-              child: ListenableBuilder(
-                listenable: _store,
-                builder: (context, _) => ListView(
+              child: ListView(
                   controller: _scroll,
                   padding: const EdgeInsets.fromLTRB(AppSpacing.screen, AppSpacing.xs, AppSpacing.screen, AppSpacing.lg),
                   children: [
-                    _KitchenContext(store: _store),
-                    const SizedBox(height: AppSpacing.md),
-                    if (_unavailable)
-                      _UnavailableState(store: _store, onRetry: _loadWelcome) // S20·a
+                    if (kitchenReady) ...[
+                      _KitchenContext(inventory: inventory),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+                    if (!ready)
+                      _LoadState(
+                        loading: catalog.isLoading || inventory.isLoading,
+                        error: catalog.error ??
+                            (inventory.error == null ? null : 'Your kitchen could not be loaded. ${inventory.error}'),
+                        onRetry: _retry,
+                      )
+                    else if (_unavailable)
+                      _UnavailableState(inventory: inventory, onRetry: _loadWelcome) // S20·a
                     else ...[
                       for (final m in _messages) ...[
                         if (m.fromUser) _UserBubble(text: m.text) else _AssistantBubble(text: m.text),
@@ -184,12 +239,11 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
                       if (_thinking) const _ThinkingBubble(),
                     ],
                   ],
-                ),
               ),
             ),
             _Composer(
               controller: _input,
-              enabled: !_unavailable && !_thinking,
+              enabled: ready && !_unavailable && !_thinking,
               prompts: _quickPrompts,
               onSend: _send,
             ),
@@ -200,14 +254,76 @@ class _RecipeIdeasScreenState extends State<RecipeIdeasScreen> {
   }
 }
 
-class _KitchenContext extends StatelessWidget {
-  final HomeStore store;
-  const _KitchenContext({required this.store});
+/// Loading, error and empty states of S20 (recipe catalog + kitchen).
+class _LoadState extends StatelessWidget {
+  final bool loading;
+  final String? error;
+  final VoidCallback onRetry;
+
+  const _LoadState({required this.loading, required this.error, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
-    final expiring = store.expiringSoon;
-    final others = store.inventory.length - expiring.length;
+    if (loading && error == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 64),
+        child: Column(
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: AppSpacing.md),
+            Text('Loading recipes…', style: AppTextStyles.bodyMuted),
+          ],
+        ),
+      );
+    }
+    final failed = error != null;
+    return AppCard(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: failed ? AppColors.redSoft : AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Icon(
+              failed ? Icons.cloud_off_rounded : Icons.menu_book_outlined,
+              size: 30,
+              color: failed ? AppColors.red : AppColors.primary,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            failed ? 'Recipes could not be loaded' : 'No recipes yet',
+            style: AppTextStyles.title.copyWith(fontSize: 18),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            failed
+                ? error!
+                : 'The recipe catalog is empty. Recipes appear here as soon as they are added.',
+            style: AppTextStyles.bodyMuted,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          AppButton(label: 'Try again', icon: Icons.refresh_rounded, onPressed: onRetry, expand: false),
+        ],
+      ),
+    );
+  }
+}
+
+class _KitchenContext extends StatelessWidget {
+  final InventoryProvider inventory;
+  const _KitchenContext({required this.inventory});
+
+  @override
+  Widget build(BuildContext context) {
+    final expiring = inventory.expiringSoon;
+    final others = inventory.items.length - expiring.length;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(color: AppColors.amberSoft, borderRadius: BorderRadius.circular(AppRadius.card)),
@@ -219,7 +335,7 @@ class _KitchenContext extends StatelessWidget {
               const Icon(Icons.kitchen_outlined, size: 16, color: AppColors.amberText),
               const SizedBox(width: 6),
               Text(
-                'Based on your kitchen · ${store.inventory.length} items',
+                'Based on your kitchen · ${inventory.items.length} items',
                 style: AppTextStyles.label.copyWith(color: AppColors.amberText, fontWeight: FontWeight.w700),
               ),
             ],
@@ -343,13 +459,13 @@ class _ThinkingBubble extends StatelessWidget {
 
 /// S20·a – the assistant cannot be reached.
 class _UnavailableState extends StatelessWidget {
-  final HomeStore store;
+  final InventoryProvider inventory;
   final VoidCallback onRetry;
-  const _UnavailableState({required this.store, required this.onRetry});
+  const _UnavailableState({required this.inventory, required this.onRetry});
 
   @override
   Widget build(BuildContext context) {
-    final soon = store.expiringSoon.where((i) => Fmt.daysFromToday(i.nextExpiry!) >= 0).toList();
+    final soon = inventory.expiringSoon.where((i) => Fmt.daysFromToday(i.nextExpiry!) >= 0).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

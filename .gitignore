@@ -45,3 +45,7 @@ app.*.map.json
 node_modules/
 .firebase/
 *-debug.log
+
+# Firebase Admin keys for tool/seed_recipes.py – keep them outside the repo
+*service-account*.json
+*-firebase-adminsdk-*.json
