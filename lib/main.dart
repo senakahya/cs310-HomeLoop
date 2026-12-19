@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:provider/provider.dart';
 
-import 'data/home_store.dart';
 import 'firebase_options.dart';
 import 'providers/auth_provider.dart';
 import 'providers/expense_provider.dart';
@@ -110,8 +109,6 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
       _messenger.currentState?.clearSnackBars();
       _messenger.currentState?.removeCurrentSnackBar();
     }
-    HomeStore.instance.syncHouseholds(_homes.userId, _homes.account,
-        _homes.households, _homes.household, _homes.members);
     // Inventory and shopping follow the signed-in user's active household.
     _inventory.bind(householdId: _homes.householdId);
     _shopping.bind(

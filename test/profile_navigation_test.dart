@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:homeloop/data/home_store.dart';
 import 'package:homeloop/screens/shell/main_shell.dart';
 import 'support/household_test_app.dart';
 
@@ -16,7 +15,6 @@ void main() {
     await tester.tap(find.text('Sign out'));
     await tester.pumpAndSettle();
     expect(find.text('Welcome back'), findsOneWidget);
-    expect(HomeStore.instance.currentUserId, isEmpty);
     expect(Navigator.of(tester.element(find.text('Welcome back'))).canPop(),
         false);
     expect(

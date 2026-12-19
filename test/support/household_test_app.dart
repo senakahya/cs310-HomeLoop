@@ -2,19 +2,33 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart' show User;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:homeloop/main.dart';
 import 'package:homeloop/models/household.dart';
+import 'package:homeloop/providers/auth_provider.dart';
 import 'package:homeloop/providers/expense_provider.dart';
 import 'package:homeloop/providers/household_provider.dart';
 import 'package:homeloop/providers/inventory_provider.dart';
 import 'package:homeloop/providers/shopping_provider.dart';
+import 'package:homeloop/services/auth_service.dart';
 import 'package:homeloop/services/expense_repository.dart';
 import 'package:homeloop/services/household_repository.dart';
 import 'package:homeloop/services/household_session.dart';
 import 'package:homeloop/services/inventory_repository.dart';
 import 'package:homeloop/services/shopping_repository.dart';
+
+/// Login and sign-up read AuthProvider. Tests use no real Firebase Auth, so
+/// this service never reports a signed-in user and is never asked to sign in.
+class _TestAuthService implements AuthService {
+  @override
+  Stream<User?> get authStateChanges => const Stream.empty();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class TestHouseholdSession implements HouseholdSession {
   String? uid;
@@ -102,12 +116,14 @@ class HouseholdTestApp {
       shopping.dispose();
       await session.events.close();
     });
-    await tester.pumpWidget(HomeLoopApp(
-        households: provider,
-        session: session,
-        inventory: inventory,
-        shopping: shopping,
-        expenses: expenses));
+    await tester.pumpWidget(ChangeNotifierProvider<AuthProvider>(
+        create: (_) => AuthProvider(_TestAuthService()),
+        child: HomeLoopApp(
+            households: provider,
+            session: session,
+            inventory: inventory,
+            shopping: shopping,
+            expenses: expenses)));
     await tester.pumpAndSettle();
   }
 }

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:homeloop/data/home_store.dart';
 import 'package:homeloop/models/household.dart';
 import 'package:homeloop/models/household_account.dart';
 import 'package:homeloop/models/member.dart';
@@ -141,23 +140,5 @@ void main() {
     await pumpEventQueue();
     expect(provider.error, contains('profile is not ready'));
     expect(provider.household, isNull);
-  });
-  test('Legacy bridge isolates real users and never injects sample records',
-      () {
-    final store = HomeStore.demo();
-    expect(store.shoppingItems, isNotEmpty);
-    store.syncHouseholds('uid', account, [home('first')], home('first'), []);
-    expect(store.shoppingItems, isEmpty);
-    store.addShoppingItem('Private', 1, 'pcs');
-    store.syncHouseholds(null, null, [], null, []);
-    store.syncHouseholds(
-        'other',
-        const HouseholdAccount(id: 'other', name: 'Other', colorHex: 'E07A5F'),
-        [home('first')],
-        home('first'),
-        []);
-    expect(store.shoppingItems, isEmpty);
-    expect(store.currentUserId, 'other');
-    store.dispose();
   });
 }
