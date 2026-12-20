@@ -1,0 +1,62 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:homeloop/widgets/floating_tab_bar.dart';
+import 'support/household_test_app.dart';
+
+/// Widget tests for the Expenses tab (S15) and the expense form (S16).
+void main() {
+  Future<void> openExpenses(WidgetTester tester) async {
+    final bar = find.byType(FloatingTabBar);
+    await tester.tap(find.descendant(
+        of: bar, matching: find.byIcon(Icons.account_balance_wallet_outlined)));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('S15 shows the empty state when there are no expenses',
+      (tester) async {
+    final app = await HouseholdTestApp.create();
+    await app.pump(tester);
+    await openExpenses(tester);
+
+    expect(find.text('No expenses yet'), findsOneWidget);
+    expect(find.text('Add first expense'), findsOneWidget);
+  });
+
+  testWidgets('S15 lists an expense saved in Firestore', (tester) async {
+    final app = await HouseholdTestApp.create();
+    await app.db.collection('households/${app.firstId}/expenses').add({
+      'title': 'Water delivery',
+      'amount': 80,
+      'paidById': 'sena',
+      'date': DateTime.now(),
+      'category': 'bills',
+      'addedById': 'sena',
+      'participantIds': ['sena', 'zisan'],
+    });
+    await app.pump(tester);
+    await openExpenses(tester);
+
+    expect(find.text('No expenses yet'), findsNothing);
+    expect(find.text('Water delivery'), findsOneWidget);
+  });
+
+  testWidgets('S16 shows inline errors when the form is empty',
+      (tester) async {
+    final app = await HouseholdTestApp.create();
+    await app.pump(tester);
+    await openExpenses(tester);
+
+    await tester.tap(find.text('Add first expense'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter the amount'), findsOneWidget);
+    expect(find.text('Add a short description'), findsOneWidget);
+    // Nothing was written to Firestore.
+    final saved = await app.db
+        .collection('households/${app.firstId}/expenses')
+        .get();
+    expect(saved.docs, isEmpty);
+  });
+}
