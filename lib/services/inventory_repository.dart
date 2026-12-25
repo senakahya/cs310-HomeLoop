@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data/firestore_paths.dart';
 import '../models/inventory_item.dart';
+import 'cached_list.dart';
 
 /// Reads and writes the kitchen inventory of one household in Cloud Firestore.
 ///
@@ -30,11 +31,10 @@ class InventoryRepository {
   DocumentReference<Map<String, dynamic>> _item(String householdId, String itemId) =>
       _db.doc(FirestorePaths.inventoryItem(householdId, itemId));
 
-  /// Live list of all products. Emits again whenever any member changes them.
-  Stream<List<InventoryItem>> watchItems(String householdId) {
-    return _items(householdId).snapshots().map((snapshot) => snapshot.docs
-        .map((doc) => InventoryItem.fromMap(doc.id, doc.data()))
-        .toList());
+  /// Live list of all products. Emits again whenever any member changes them,
+  /// and says whether the data came from the device's cache (offline).
+  Stream<CachedList<InventoryItem>> watchItems(String householdId) {
+    return watchCached(_items(householdId), InventoryItem.fromMap);
   }
 
   /// A new unique id for a product document.

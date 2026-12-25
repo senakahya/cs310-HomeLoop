@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/formatters.dart';
 import '../models/inventory_item.dart';
+import '../services/cached_list.dart';
 import '../services/inventory_filter_prefs.dart';
 import '../services/inventory_repository.dart';
 
@@ -24,12 +25,14 @@ class InventoryProvider extends ChangeNotifier {
 
   final InventoryRepository _repository;
   final InventoryFilterPrefs _filterPrefs;
-  StreamSubscription<List<InventoryItem>>? _subscription;
+  StreamSubscription<CachedList<InventoryItem>>? _subscription;
 
   String? _householdId;
   List<InventoryItem> _items = [];
   bool _isLoading = false;
   String? _error;
+  bool _isOffline = false;
+  Timer? _offlineTimer;
   StorageLocation? _filter;
   bool _disposed = false;
 
@@ -40,6 +43,10 @@ class InventoryProvider extends ChangeNotifier {
 
   /// A message for the error state, or null when loading worked.
   String? get error => _error;
+
+  /// True when the list on screen comes from the device's cache because the
+  /// server cannot be reached. Screens show OfflineBanner when this is true.
+  bool get isOffline => _isOffline;
 
   List<InventoryItem> get items => List.unmodifiable(_items);
 
@@ -93,6 +100,9 @@ class InventoryProvider extends ChangeNotifier {
     _subscription = null;
     _items = [];
     _error = null;
+    _offlineTimer?.cancel();
+    _offlineTimer = null;
+    _isOffline = false;
 
     if (householdId == null) {
       _isLoading = false;
@@ -104,10 +114,11 @@ class InventoryProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _subscription = _repository.watchItems(householdId).listen(
-        (items) {
-          _items = items;
+        (result) {
+          _items = result.items;
           _isLoading = false;
           _error = null;
+          _updateOffline(result.isFromCache);
           notifyListeners();
         },
         onError: (Object e) {
@@ -124,6 +135,27 @@ class InventoryProvider extends ChangeNotifier {
       debugPrint('$runtimeType: $e');
       notifyListeners();
     }
+  }
+
+  /// How long the data must keep coming from the cache before the screen says
+  /// "Offline". When the app starts, Firestore often answers from the cache
+  /// for a moment before the server answers; this avoids a flashing banner.
+  static const Duration offlineDelay = Duration(seconds: 2);
+
+  void _updateOffline(bool fromCache) {
+    if (!fromCache) {
+      _offlineTimer?.cancel();
+      _offlineTimer = null;
+      _isOffline = false;
+      return;
+    }
+    if (_isOffline || _offlineTimer != null) return;
+    _offlineTimer = Timer(offlineDelay, () {
+      _offlineTimer = null;
+      if (_disposed) return;
+      _isOffline = true;
+      notifyListeners();
+    });
   }
 
   /// "Try again" button of the error state.
@@ -242,6 +274,7 @@ class InventoryProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _offlineTimer?.cancel();
     _subscription?.cancel();
     super.dispose();
   }

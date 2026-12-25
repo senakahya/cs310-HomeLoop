@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/shopping_item.dart';
+import '../services/cached_list.dart';
 import '../services/shopping_repository.dart';
 
 /// Shared state of the household's shopping list (S08–S10).
@@ -14,19 +15,26 @@ class ShoppingProvider extends ChangeNotifier {
       : _repository = repository ?? ShoppingRepository();
 
   final ShoppingRepository _repository;
-  StreamSubscription<List<ShoppingItem>>? _subscription;
+  StreamSubscription<CachedList<ShoppingItem>>? _subscription;
 
   String? _householdId;
   String _userId = '';
   List<ShoppingItem> _items = [];
   bool _isLoading = false;
   String? _error;
+  bool _isOffline = false;
+  bool _disposed = false;
+  Timer? _offlineTimer;
 
   // ------------------------------------------------------------------ state
   String? get householdId => _householdId;
   bool get hasHousehold => _householdId != null;
   bool get isLoading => _isLoading;
   String? get error => _error;
+
+  /// True when the list on screen comes from the device's cache because the
+  /// server cannot be reached. Screens show OfflineBanner when this is true.
+  bool get isOffline => _isOffline;
 
   /// The signed-in user; saved as `addedById` on new items.
   String get currentUserId => _userId;
@@ -78,6 +86,9 @@ class ShoppingProvider extends ChangeNotifier {
     _subscription = null;
     _items = [];
     _error = null;
+    _offlineTimer?.cancel();
+    _offlineTimer = null;
+    _isOffline = false;
 
     if (householdId == null) {
       _isLoading = false;
@@ -89,10 +100,11 @@ class ShoppingProvider extends ChangeNotifier {
     notifyListeners();
     try {
       _subscription = _repository.watchItems(householdId).listen(
-        (items) {
-          _items = items;
+        (result) {
+          _items = result.items;
           _isLoading = false;
           _error = null;
+          _updateOffline(result.isFromCache);
           notifyListeners();
         },
         onError: (Object e) {
@@ -109,6 +121,27 @@ class ShoppingProvider extends ChangeNotifier {
       debugPrint('$runtimeType: $e');
       notifyListeners();
     }
+  }
+
+  /// How long the data must keep coming from the cache before the screen says
+  /// "Offline". When the app starts, Firestore often answers from the cache
+  /// for a moment before the server answers; this avoids a flashing banner.
+  static const Duration offlineDelay = Duration(seconds: 2);
+
+  void _updateOffline(bool fromCache) {
+    if (!fromCache) {
+      _offlineTimer?.cancel();
+      _offlineTimer = null;
+      _isOffline = false;
+      return;
+    }
+    if (_isOffline || _offlineTimer != null) return;
+    _offlineTimer = Timer(offlineDelay, () {
+      _offlineTimer = null;
+      if (_disposed) return;
+      _isOffline = true;
+      notifyListeners();
+    });
   }
 
   void retry() {
@@ -169,6 +202,8 @@ class ShoppingProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _offlineTimer?.cancel();
     _subscription?.cancel();
     super.dispose();
   }

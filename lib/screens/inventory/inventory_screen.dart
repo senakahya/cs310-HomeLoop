@@ -14,6 +14,7 @@ import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
+import '../../widgets/offline_banner.dart';
 import '../../widgets/status_badge.dart';
 
 /// S11 · Kitchen inventory – sorted by the soonest expiry date.
@@ -94,6 +95,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             subtitle: Text(ready ? '${all.length} items · sorted by expiry' : 'Kitchen inventory'),
             trailing: CircleIconButton(icon: Icons.add_rounded, dark: true, tooltip: 'Add food', onTap: _add),
           ),
+          OfflineBanner(visible: inventory.isOffline),
           if (!inventory.hasHousehold)
             const NoHouseholdState()
           else if (inventory.isLoading)

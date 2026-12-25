@@ -15,6 +15,7 @@ import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
+import '../../widgets/offline_banner.dart';
 import '../../widgets/member_avatar.dart';
 
 /// S08 · Shared shopping list.
@@ -113,19 +114,28 @@ class _ShoppingListScreenState extends State<ShoppingListScreen> {
                     title: 'Shopping',
                     subtitle: Row(
                       children: [
-                        const Icon(Icons.check_circle_outline_rounded, size: 14, color: AppColors.primary),
+                        Icon(
+                          shopping.isOffline ? Icons.cloud_off_rounded : Icons.check_circle_outline_rounded,
+                          size: 14,
+                          color: shopping.isOffline ? AppColors.amberText : AppColors.primary,
+                        ),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            'Synced · ${homes.household?.name ?? ''}',
+                            '${shopping.isOffline ? 'Offline' : 'Synced'} · ${homes.household?.name ?? ''}',
                             overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w600, fontSize: 13),
+                            style: AppTextStyles.caption.copyWith(
+                              color: shopping.isOffline ? AppColors.amberText : AppColors.primary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ],
                     ),
                     trailing: CircleIconButton(icon: Icons.add_rounded, dark: true, tooltip: 'Add item', onTap: _openForm),
                   ),
+                  OfflineBanner(visible: shopping.isOffline),
                   if (!shopping.hasHousehold)
                     const NoHouseholdState()
                   else if (shopping.isLoading)
