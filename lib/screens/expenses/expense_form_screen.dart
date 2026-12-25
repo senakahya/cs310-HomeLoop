@@ -90,8 +90,9 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
 
     setState(() => _saving = true);
     try {
+      final SaveResult result;
       if (editing != null) {
-        await provider.updateExpense(Expense(
+        result = await provider.updateExpense(Expense(
           id: editing.id,
           title: title,
           amount: _amountValue,
@@ -102,7 +103,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
           participantIds: editing.participantIds,
         ));
       } else {
-        await provider.addExpense(
+        result = await provider.addExpense(
           title: title,
           amount: _amountValue,
           paidById: _paidById,
@@ -110,7 +111,8 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         );
       }
       messenger.showSnackBar(SnackBar(
-        content: Text(editing == null ? 'Expense saved' : 'Expense updated'),
+        content: Text(saveMessage(
+            result, editing == null ? 'Expense saved' : 'Expense updated')),
         behavior: SnackBarBehavior.floating,
       ));
       navigator.pop();

@@ -38,9 +38,10 @@ class ExpenseDetailScreen extends StatelessWidget {
     final navigator = Navigator.of(context);
     try {
       // DELETE in Firestore; the list and balances update by themselves.
-      await context.read<ExpenseProvider>().deleteExpense(expense);
-      messenger.showSnackBar(const SnackBar(
-        content: Text('Expense deleted'),
+      final result =
+          await context.read<ExpenseProvider>().deleteExpense(expense);
+      messenger.showSnackBar(SnackBar(
+        content: Text(saveMessage(result, 'Expense deleted')),
         behavior: SnackBarBehavior.floating,
       ));
       navigator.pop();

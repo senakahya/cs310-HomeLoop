@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homeloop/models/expense.dart';
@@ -22,14 +24,14 @@ void main() {
   tearDown(() => provider.dispose());
 
   Future<String> add(String payer, double amount) async {
-    final id = await provider.addExpense(
+    final result = await provider.addExpense(
       title: 'Test',
       amount: amount,
       paidById: payer,
       date: DateTime(2026, 12, 20),
     );
     await pumpEventQueue();
-    return id;
+    return result.id;
   }
 
   test('An expense is split equally and balances add up to zero', () async {
@@ -115,6 +117,34 @@ void main() {
     expect(provider.expenses.single.id, item['purchaseExpenseId']);
     expect(provider.expenses.single.category, ExpenseCategory.groceries);
     expect(provider.balances['b'], 40);
+  });
+
+  test('A save that reaches the server is reported as synced', () async {
+    final result = await provider.addExpense(
+      title: 'Water',
+      amount: 30,
+      paidById: 'a',
+      date: DateTime(2026, 12, 20),
+    );
+    expect(result.synced, true);
+    expect(result.id, isNotEmpty);
+  });
+
+  test('Without a connection a save stops waiting instead of loading forever',
+      () async {
+    // A write the server never confirms, like Firestore offline.
+    final neverConfirmed = Completer<void>().future;
+
+    final synced = await ExpenseRepository.waitForServer(
+        neverConfirmed, const Duration(milliseconds: 50));
+
+    expect(synced, false); // the screen shows "… offline" and closes
+  });
+
+  test('A confirmed write counts as synced', () async {
+    final synced = await ExpenseRepository.waitForServer(
+        Future<void>.value(), const Duration(seconds: 1));
+    expect(synced, true);
   });
 
   test('The same item cannot be bought twice', () async {

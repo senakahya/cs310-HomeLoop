@@ -83,14 +83,15 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
     setState(() => _saving = true);
     try {
       // CREATE a settlement in Firestore; Balances (S18) recalculates by itself.
-      await context.read<ExpenseProvider>().recordPayment(
+      final result = await context.read<ExpenseProvider>().recordPayment(
             fromId: from.id,
             toId: to.id,
             amount: amount,
             date: _date,
           );
       messenger.showSnackBar(SnackBar(
-        content: Text('Payment recorded: ${from.name} → ${to.name}'),
+        content: Text(
+            saveMessage(result, 'Payment recorded: ${from.name} → ${to.name}')),
         behavior: SnackBarBehavior.floating,
       ));
       navigator.pop();
