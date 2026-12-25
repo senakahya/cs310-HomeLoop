@@ -229,7 +229,9 @@ class ExpenseProvider extends ChangeNotifier {
   // Each action writes to Firestore through the repository. The lists above
   // update by themselves when the stream sends the new data.
   // On failure an ExpenseRepositoryException is thrown; screens catch it and
-  // show its message in a SnackBar.
+  // show its message in a SnackBar. A SaveResult with synced == false means
+  // there was no connection: the change is saved on this device and is sent
+  // to Firestore when the connection is back.
 
   String _requireHousehold() {
     final id = _householdId;
@@ -239,8 +241,8 @@ class ExpenseProvider extends ChangeNotifier {
     return id;
   }
 
-  /// CREATE (S16). Returns the new expense's id.
-  Future<String> addExpense({
+  /// CREATE (S16).
+  Future<SaveResult> addExpense({
     required String title,
     required double amount,
     required String paidById,
@@ -267,11 +269,11 @@ class ExpenseProvider extends ChangeNotifier {
   }
 
   /// UPDATE (S16 in edit mode).
-  Future<void> updateExpense(Expense expense) =>
+  Future<SaveResult> updateExpense(Expense expense) =>
       _repo.updateExpense(_requireHousehold(), expense);
 
   /// DELETE (S17).
-  Future<void> deleteExpense(Expense expense) =>
+  Future<SaveResult> deleteExpense(Expense expense) =>
       _repo.deleteExpense(_requireHousehold(), expense.id);
 
   /// S10: marks shopping items as bought and, when [amount] is given, adds
@@ -308,7 +310,7 @@ class ExpenseProvider extends ChangeNotifier {
   }
 
   /// S19: records a payment that was made outside the app.
-  Future<void> recordPayment({
+  Future<SaveResult> recordPayment({
     required String fromId,
     required String toId,
     required double amount,

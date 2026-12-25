@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data/firestore_paths.dart';
@@ -11,6 +13,16 @@ class ExpenseRepositoryException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// What happened to a write.
+/// [synced] is false when there was no connection: Firestore kept the change
+/// on this device (it already shows in the lists) and sends it to the server
+/// when the connection is back.
+class SaveResult {
+  final String id;
+  final bool synced;
+  const SaveResult(this.id, {required this.synced});
 }
 
 /// All Firestore access for expenses (S15–S17) and settlements (S18–S19)
@@ -27,9 +39,40 @@ class ExpenseRepositoryException implements Exception {
 ///   households/{householdId}/expenses/{expenseId}
 ///   households/{householdId}/settlements/{settlementId}
 class ExpenseRepository {
-  ExpenseRepository({FirebaseFirestore? firestore}) : _firestore = firestore;
+  ExpenseRepository({
+    FirebaseFirestore? firestore,
+    Duration syncTimeout = const Duration(seconds: 4),
+  })  : _firestore = firestore,
+        _syncTimeout = syncTimeout;
 
   final FirebaseFirestore? _firestore;
+
+  /// How long a save waits for the server before it counts as "saved
+  /// offline". Without a connection Firestore never confirms a write, so
+  /// without this limit the "Saving…" button would spin forever.
+  final Duration _syncTimeout;
+
+  /// Waits until the server confirms [write]. Returns true when it did, and
+  /// false when [timeout] passed first (no connection): the change is then
+  /// already saved on the device and Firestore sends it later by itself.
+  /// Other errors (for example permission-denied) are passed on.
+  static Future<bool> waitForServer(Future<void> write, Duration timeout) async {
+    try {
+      await write.timeout(timeout);
+      return true;
+    } on TimeoutException {
+      write.ignore(); // a late error must not crash the app
+      return false;
+    }
+  }
+
+  Future<bool> _save(Future<void> write, String action) async {
+    try {
+      return await waitForServer(write, _syncTimeout);
+    } on FirebaseException catch (e) {
+      throw ExpenseRepositoryException(_friendly(e, action));
+    }
+  }
 
   /// Looked up on first use, not when the repository is created, so the
   /// provider can be built without a Firebase app (for example in widget
@@ -72,33 +115,28 @@ class ExpenseRepository {
     }
   }
 
-  /// CREATE – saves a new expense (S16 form) and returns its new id.
-  /// The id inside [expense] is ignored; Firestore creates one.
-  Future<String> addExpense(String householdId, Expense expense) async {
-    try {
-      final ref = await _expenses(householdId).add(expense.toMap());
-      return ref.id;
-    } on FirebaseException catch (e) {
-      throw ExpenseRepositoryException(_friendly(e, 'save the expense'));
-    }
+  /// CREATE – saves a new expense (S16 form).
+  /// The id inside [expense] is ignored; the new id is created here, so it is
+  /// known even when the write is only saved on the device.
+  Future<SaveResult> addExpense(String householdId, Expense expense) async {
+    final ref = _expenses(householdId).doc();
+    final synced = await _save(ref.set(expense.toMap()), 'save the expense');
+    return SaveResult(ref.id, synced: synced);
   }
 
   /// UPDATE – saves the changes made to an existing expense (S16 in edit mode).
-  Future<void> updateExpense(String householdId, Expense expense) async {
-    try {
-      await _expenses(householdId).doc(expense.id).update(expense.toMap());
-    } on FirebaseException catch (e) {
-      throw ExpenseRepositoryException(_friendly(e, 'update the expense'));
-    }
+  Future<SaveResult> updateExpense(String householdId, Expense expense) async {
+    final synced = await _save(
+        _expenses(householdId).doc(expense.id).update(expense.toMap()),
+        'update the expense');
+    return SaveResult(expense.id, synced: synced);
   }
 
   /// DELETE – removes an expense (S17 delete action).
-  Future<void> deleteExpense(String householdId, String expenseId) async {
-    try {
-      await _expenses(householdId).doc(expenseId).delete();
-    } on FirebaseException catch (e) {
-      throw ExpenseRepositoryException(_friendly(e, 'delete the expense'));
-    }
+  Future<SaveResult> deleteExpense(String householdId, String expenseId) async {
+    final synced = await _save(
+        _expenses(householdId).doc(expenseId).delete(), 'delete the expense');
+    return SaveResult(expenseId, synced: synced);
   }
 
   // ---------------------------------------------------------------------
@@ -119,14 +157,13 @@ class ExpenseRepository {
   }
 
   /// CREATE – records a payment from one member to another (Record payment,
-  /// S19) and returns its new id.
-  Future<String> addSettlement(String householdId, Settlement settlement) async {
-    try {
-      final ref = await _settlements(householdId).add(settlement.toMap());
-      return ref.id;
-    } on FirebaseException catch (e) {
-      throw ExpenseRepositoryException(_friendly(e, 'record the payment'));
-    }
+  /// S19).
+  Future<SaveResult> addSettlement(
+      String householdId, Settlement settlement) async {
+    final ref = _settlements(householdId).doc();
+    final synced =
+        await _save(ref.set(settlement.toMap()), 'record the payment');
+    return SaveResult(ref.id, synced: synced);
   }
 
   // ---------------------------------------------------------------------
@@ -152,6 +189,9 @@ class ExpenseRepository {
         _db.doc(FirestorePaths.shoppingItem(householdId, id)),
     ];
     try {
+      // A transaction needs the server (it checks that nobody bought the
+      // items in the meantime), so it cannot be saved offline. The time limit
+      // stops it from loading forever without a connection.
       await _db.runTransaction((tx) async {
         // 1. Read first: a transaction must do all reads before any write.
         for (final ref in itemRefs) {
@@ -184,9 +224,12 @@ class ExpenseRepository {
             if (expenseId != null) 'purchaseExpenseId': expenseId,
           });
         }
-      });
+      }).timeout(const Duration(seconds: 10));
     } on ExpenseRepositoryException {
       rethrow;
+    } on TimeoutException {
+      throw const ExpenseRepositoryException(
+          'No connection. Connect to the internet to confirm the purchase.');
     } on FirebaseException catch (e) {
       throw ExpenseRepositoryException(_friendly(e, 'confirm the purchase'));
     }

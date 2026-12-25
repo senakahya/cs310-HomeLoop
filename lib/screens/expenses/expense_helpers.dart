@@ -1,5 +1,12 @@
 import '../../models/member.dart';
 import '../../providers/household_provider.dart';
+import '../../services/expense_repository.dart';
+
+/// SnackBar text after a save. [done] is the normal message ("Expense saved");
+/// without a connection the change is kept on the phone and synced later.
+String saveMessage(SaveResult result, String done) => result.synced
+    ? done
+    : "$done offline. It will sync when you're back online.";
 
 /// Small helpers shared by the expense screens. Names and the currency come
 /// from the household data in Firestore (HouseholdProvider), not demo data.
