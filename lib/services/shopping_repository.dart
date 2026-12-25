@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data/firestore_paths.dart';
 import '../models/shopping_item.dart';
+import 'cached_list.dart';
 
 /// Reads and writes the shared shopping list of one household in Cloud Firestore.
 ///
@@ -24,11 +25,10 @@ class ShoppingRepository {
   DocumentReference<Map<String, dynamic>> _item(String householdId, String itemId) =>
       _db.doc(FirestorePaths.shoppingItem(householdId, itemId));
 
-  /// Live list of the household's shopping items.
-  Stream<List<ShoppingItem>> watchItems(String householdId) {
-    return _items(householdId).snapshots().map((snapshot) => snapshot.docs
-        .map((doc) => ShoppingItem.fromMap(doc.id, doc.data()))
-        .toList());
+  /// Live list of the household's shopping items, and whether it came from
+  /// the device's cache (offline).
+  Stream<CachedList<ShoppingItem>> watchItems(String householdId) {
+    return watchCached(_items(householdId), ShoppingItem.fromMap);
   }
 
   /// Adds a new item that nobody has bought yet. `createdAt` is set by the
