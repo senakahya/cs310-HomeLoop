@@ -155,10 +155,17 @@ class ExpenseProvider extends ChangeNotifier {
     return people.isEmpty ? 0 : e.amount / people.length;
   }
 
-  /// An equal share of [amount] between all current members (form preview,
-  /// summary card).
-  double shareOfAmount(double amount) =>
-      _memberIds.isEmpty ? 0 : amount / _memberIds.length;
+  /// Who shares [expense]: its saved participants (see [_participants]).
+  List<String> participantsOf(Expense expense) => _participants(expense);
+
+  /// An equal share of [amount] (form preview, summary card).
+  /// A new expense is split between all current members. When an existing
+  /// [expense] is edited, it stays split between its own participants, even
+  /// if members joined or left after it was created.
+  double shareOfAmount(double amount, {Expense? expense}) {
+    final people = expense == null ? _memberIds : _participants(expense);
+    return people.isEmpty ? 0 : amount / people.length;
+  }
 
   /// The signed-in user's share of one expense (0 if they are not in it).
   double myShareOf(Expense e) =>

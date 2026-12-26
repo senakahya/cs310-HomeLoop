@@ -130,7 +130,16 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   Widget build(BuildContext context) {
     final homes = context.watch<HouseholdProvider>();
     final members = homes.members;
-    final share = context.watch<ExpenseProvider>().shareOfAmount(_amountValue);
+    final expenses = context.watch<ExpenseProvider>();
+    final editing = _editing;
+    // Who shares this expense: everyone for a new one; for an edited one,
+    // the members saved with it (old expenses keep their split).
+    final splitMembers = editing == null
+        ? members
+        : [for (final id in expenses.participantsOf(editing)) homes.memberById(id)];
+    final splitAll = splitMembers.length == members.length &&
+        members.every((m) => splitMembers.any((p) => p.id == m.id));
+    final share = expenses.shareOfAmount(_amountValue, expense: editing);
     return Scaffold(
       body: SafeArea(
         child: Form(
@@ -198,7 +207,12 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text('Split equally', style: AppTextStyles.bodyStrong),
-                              Text('Between all ${members.length} members', style: AppTextStyles.caption),
+                              Text(
+                                splitAll
+                                    ? 'Between all ${splitMembers.length} members'
+                                    : 'Between ${splitMembers.length} members',
+                                style: AppTextStyles.caption,
+                              ),
                             ],
                           ),
                         ),
@@ -207,7 +221,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    AvatarStack(members: members),
+                    AvatarStack(members: splitMembers),
                   ],
                 ),
               ),

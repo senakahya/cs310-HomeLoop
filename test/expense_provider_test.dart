@@ -119,6 +119,22 @@ void main() {
     expect(provider.balances['b'], 40);
   });
 
+  test('Editing an old expense keeps its own split in the preview', () async {
+    // Created when only a and b lived in the house.
+    provider.bind(householdId: home, currentUserId: 'a', memberIds: ['a', 'b']);
+    final id = await add('a', 100);
+
+    // c joins later.
+    provider.bind(
+        householdId: home, currentUserId: 'a', memberIds: ['a', 'b', 'c']);
+    await pumpEventQueue();
+    final old = provider.expenseById(id)!;
+
+    expect(provider.participantsOf(old), ['a', 'b']);
+    expect(provider.shareOfAmount(100, expense: old), 50); // its own 2 people
+    expect(provider.shareOfAmount(90), 30); // a new expense: all 3 members
+  });
+
   test('A save that reaches the server is reported as synced', () async {
     final result = await provider.addExpense(
       title: 'Water',
