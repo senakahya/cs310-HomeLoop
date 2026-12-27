@@ -135,6 +135,30 @@ void main() {
     expect(provider.shareOfAmount(90), 30); // a new expense: all 3 members
   });
 
+  test('An expense cannot be given a payer who does not share it', () async {
+    provider.bind(householdId: home, currentUserId: 'a', memberIds: ['a', 'b']);
+    final id = await add('a', 100);
+    provider.bind(
+        householdId: home, currentUserId: 'a', memberIds: ['a', 'b', 'c']);
+    await pumpEventQueue();
+
+    final old = provider.expenseById(id)!;
+    final changed = Expense(
+      id: old.id,
+      title: old.title,
+      amount: old.amount,
+      paidById: 'c', // c joined after the expense was created
+      date: old.date,
+      addedById: old.addedById,
+      participantIds: old.participantIds,
+    );
+
+    await expectLater(provider.updateExpense(changed),
+        throwsA(isA<ExpenseRepositoryException>()));
+    final saved = await db.doc('households/$home/expenses/$id').get();
+    expect(saved.data()!['paidById'], 'a'); // nothing was written
+  });
+
   test('A save that reaches the server is reported as synced', () async {
     final result = await provider.addExpense(
       title: 'Water',

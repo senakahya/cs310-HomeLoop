@@ -276,8 +276,17 @@ class ExpenseProvider extends ChangeNotifier {
   }
 
   /// UPDATE (S16 in edit mode).
-  Future<SaveResult> updateExpense(Expense expense) =>
-      _repo.updateExpense(_requireHousehold(), expense);
+  /// The payer must be one of the people who share the expense (Firestore
+  /// rules check this too); otherwise nothing is written.
+  Future<SaveResult> updateExpense(Expense expense) async {
+    final householdId = _requireHousehold();
+    if (expense.participantIds.isNotEmpty &&
+        !expense.participantIds.contains(expense.paidById)) {
+      throw const ExpenseRepositoryException(
+          'The payer must be one of the people sharing this expense.');
+    }
+    return _repo.updateExpense(householdId, expense);
+  }
 
   /// DELETE (S17).
   Future<SaveResult> deleteExpense(Expense expense) =>
