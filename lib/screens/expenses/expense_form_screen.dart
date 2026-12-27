@@ -140,6 +140,16 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     final splitAll = splitMembers.length == members.length &&
         members.every((m) => splitMembers.any((p) => p.id == m.id));
     final share = expenses.shareOfAmount(_amountValue, expense: editing);
+    // Who can be the payer: any member for a new expense; for an edited one
+    // only the people who share it (Firestore rejects any other payer).
+    // Someone who joined later is not offered. The saved payer always stays
+    // in the list, even if they have left the household since.
+    final payerOptions = editing == null
+        ? members
+        : [
+            for (final p in splitMembers)
+              if (p.id == _paidById || members.any((m) => m.id == p.id)) p,
+          ];
     return Scaffold(
       body: SafeArea(
         child: Form(
@@ -186,7 +196,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  for (final m in members)
+                  for (final m in payerOptions)
                     PillChip(
                       label: m.id == homes.userId ? 'You' : m.name,
                       selected: m.id == _paidById,
