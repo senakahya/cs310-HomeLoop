@@ -13,6 +13,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/member_avatar.dart';
+import '../../widgets/offline_banner.dart';
 import 'expense_helpers.dart';
 
 /// S18 · Balances – net balance of every member and suggested payments.
@@ -57,6 +58,7 @@ class BalancesScreen extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
               children: [
                 const ScreenHeader(title: 'Balances'),
+                OfflineBanner(visible: provider.isOffline),
                 const SizedBox(height: AppSpacing.sm),
                 if (settled)
                   const _AllSettled()

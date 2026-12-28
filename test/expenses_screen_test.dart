@@ -1,7 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:homeloop/models/expense.dart';
+import 'package:homeloop/services/cached_list.dart';
+import 'package:homeloop/services/expense_repository.dart';
 import 'package:homeloop/widgets/floating_tab_bar.dart';
 import 'support/household_test_app.dart';
+
+/// Reads the fake Firestore but reports every list as coming from the
+/// device's cache, like Firestore does without a connection.
+class _OfflineRepository extends ExpenseRepository {
+  _OfflineRepository(FakeFirebaseFirestore db) : super(firestore: db);
+
+  @override
+  Stream<CachedList<Expense>> watchExpenses(String householdId) => super
+      .watchExpenses(householdId)
+      .map((list) => CachedList(list.items, isFromCache: true));
+
+  @override
+  Stream<CachedList<Settlement>> watchSettlements(String householdId) => super
+      .watchSettlements(householdId)
+      .map((list) => CachedList(list.items, isFromCache: true));
+}
 
 /// Widget tests for the Expenses tab (S15) and the expense form (S16).
 void main() {
@@ -37,6 +57,26 @@ void main() {
     await openExpenses(tester);
 
     expect(find.text('No expenses yet'), findsNothing);
+    expect(find.text('Water delivery'), findsOneWidget);
+  });
+
+  testWidgets('S15 shows saved expenses with an offline banner',
+      (tester) async {
+    final app = await HouseholdTestApp.create();
+    await app.db.collection('households/${app.firstId}/expenses').add({
+      'title': 'Water delivery',
+      'amount': 80,
+      'paidById': 'sena',
+      'date': DateTime.now(),
+      'category': 'bills',
+      'addedById': 'sena',
+      'participantIds': ['sena', 'zisan'],
+    });
+    await app.pump(tester, expenseRepository: _OfflineRepository(app.db));
+    await openExpenses(tester);
+    await tester.pump(const Duration(seconds: 3)); // past the offline delay
+
+    expect(find.text('Offline · showing saved data'), findsOneWidget);
     expect(find.text('Water delivery'), findsOneWidget);
   });
 

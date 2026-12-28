@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/expense.dart';
+import '../services/cached_list.dart';
 import '../services/expense_repository.dart';
 
 /// Shared state for expenses and balances (S15–S19).
@@ -17,8 +18,16 @@ import '../services/expense_repository.dart';
 /// uses them, so Expenses (S15) and Balances (S18) stay in sync without a
 /// manual refresh.
 class ExpenseProvider extends ChangeNotifier {
-  ExpenseProvider({ExpenseRepository? repository})
-      : _repo = repository ?? ExpenseRepository();
+  ExpenseProvider({
+    ExpenseRepository? repository,
+    this.offlineDelay = const Duration(seconds: 2),
+  }) : _repo = repository ?? ExpenseRepository();
+
+  /// How long the data must keep coming from the device's cache before the
+  /// screens say "Offline". When the app starts, Firestore often answers from
+  /// the cache for a moment before the server does; this avoids a flashing
+  /// banner (same rule as the inventory and shopping lists).
+  final Duration offlineDelay;
 
   final ExpenseRepository _repo;
 
@@ -32,8 +41,12 @@ class ExpenseProvider extends ChangeNotifier {
   bool _settlementsLoaded = false;
   String? _error;
 
-  StreamSubscription<List<Expense>>? _expenseSub;
-  StreamSubscription<List<Settlement>>? _settlementSub;
+  StreamSubscription<CachedList<Expense>>? _expenseSub;
+  StreamSubscription<CachedList<Settlement>>? _settlementSub;
+  bool _expensesFromCache = false;
+  bool _settlementsFromCache = false;
+  bool _isOffline = false;
+  Timer? _offlineTimer;
   bool _disposed = false;
 
   /// bind() runs while Flutter is building the widget tree (from the proxy
@@ -70,6 +83,11 @@ class ExpenseProvider extends ChangeNotifier {
   void _listen() {
     _expenseSub?.cancel();
     _settlementSub?.cancel();
+    _offlineTimer?.cancel();
+    _offlineTimer = null;
+    _expensesFromCache = false;
+    _settlementsFromCache = false;
+    _isOffline = false;
     _expenses = [];
     _settlements = [];
     _expensesLoaded = false;
@@ -83,8 +101,10 @@ class ExpenseProvider extends ChangeNotifier {
     }
 
     _expenseSub = _repo.watchExpenses(householdId).listen(
-      (list) {
-        _expenses = list;
+      (result) {
+        _expenses = result.items;
+        _expensesFromCache = result.isFromCache;
+        _updateOffline();
         _expensesLoaded = true;
         _error = null;
         notifyListeners();
@@ -96,8 +116,10 @@ class ExpenseProvider extends ChangeNotifier {
     );
 
     _settlementSub = _repo.watchSettlements(householdId).listen(
-      (list) {
-        _settlements = list;
+      (result) {
+        _settlements = result.items;
+        _settlementsFromCache = result.isFromCache;
+        _updateOffline();
         _settlementsLoaded = true;
         notifyListeners();
       },
@@ -109,7 +131,30 @@ class ExpenseProvider extends ChangeNotifier {
     _notifyLater();
   }
 
+  /// Shows "Offline" only after the data has come from the cache for
+  /// [offlineDelay]; hides it as soon as the server answers again.
+  void _updateOffline() {
+    final fromCache = _expensesFromCache || _settlementsFromCache;
+    if (!fromCache) {
+      _offlineTimer?.cancel();
+      _offlineTimer = null;
+      _isOffline = false;
+      return;
+    }
+    if (_isOffline || _offlineTimer != null) return;
+    _offlineTimer = Timer(offlineDelay, () {
+      _offlineTimer = null;
+      if (_disposed) return;
+      _isOffline = true;
+      notifyListeners();
+    });
+  }
+
   // ------------------------------------------------------------------ status
+
+  /// True when the lists on screen come from the device's cache because the
+  /// server cannot be reached. S15 and S18 then show the OfflineBanner.
+  bool get isOffline => _isOffline;
 
   bool get hasHousehold => _householdId != null;
 
@@ -340,6 +385,7 @@ class ExpenseProvider extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _offlineTimer?.cancel();
     _expenseSub?.cancel();
     _settlementSub?.cancel();
     super.dispose();

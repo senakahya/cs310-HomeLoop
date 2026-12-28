@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data/firestore_paths.dart';
 import '../models/expense.dart';
+import 'cached_list.dart';
 
 /// Thrown when a Firestore call for expenses fails.
 /// [message] is short and safe to show to the user (for example in a SnackBar).
@@ -94,13 +95,14 @@ class ExpenseRepository {
   /// READ – a live list of the household's expenses, newest first.
   /// The stream sends a new list every time any member adds, edits or
   /// deletes an expense, so every screen stays up to date without refreshing.
-  Stream<List<Expense>> watchExpenses(String householdId) {
-    return _expenses(householdId)
-        .orderBy('date', descending: true)
-        .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) => Expense.fromMap(doc.id, doc.data()))
-            .toList());
+  /// Each list also says whether it came from the device's cache (offline);
+  /// Firestore keeps the last loaded data on the device, so the list still
+  /// shows without a connection.
+  Stream<CachedList<Expense>> watchExpenses(String householdId) {
+    return watchCached(
+      _expenses(householdId).orderBy('date', descending: true),
+      Expense.fromMap,
+    );
   }
 
   /// READ – one expense (used by the detail screen, S17).
@@ -147,13 +149,11 @@ class ExpenseRepository {
 
   /// READ – a live list of the household's recorded payments, newest first
   /// (used by Balances, S18). Updates automatically like [watchExpenses].
-  Stream<List<Settlement>> watchSettlements(String householdId) {
-    return _settlements(householdId)
-        .orderBy('date', descending: true)
-        .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) => Settlement.fromMap(doc.id, doc.data()))
-            .toList());
+  Stream<CachedList<Settlement>> watchSettlements(String householdId) {
+    return watchCached(
+      _settlements(householdId).orderBy('date', descending: true),
+      Settlement.fromMap,
+    );
   }
 
   /// CREATE – records a payment from one member to another (Record payment,

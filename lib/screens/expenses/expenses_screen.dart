@@ -13,6 +13,7 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
+import '../../widgets/offline_banner.dart';
 import 'expense_helpers.dart';
 
 /// S15 · Shared expenses – history, totals and the way to Balances.
@@ -42,6 +43,9 @@ class ExpensesScreen extends StatelessWidget {
             subtitle: Text('Split equally · ${homes.members.length} members'),
             trailing: CircleIconButton(icon: Icons.add_rounded, dark: true, tooltip: 'Add expense', onTap: add),
           ),
+          // Without a connection the last loaded expenses still show (from
+          // the device's cache); this says they may be out of date.
+          OfflineBanner(visible: expenses.isOffline),
           if (expenses.isLoading)
             // Loading state: the first data has not arrived from Firestore yet.
             const Padding(

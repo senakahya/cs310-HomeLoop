@@ -4,7 +4,24 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:homeloop/models/expense.dart';
 import 'package:homeloop/providers/expense_provider.dart';
+import 'package:homeloop/services/cached_list.dart';
 import 'package:homeloop/services/expense_repository.dart';
+
+/// A repository whose lists are sent by the test, to act out Firestore
+/// answering from the device's cache (offline) or from the server.
+class _ControlledRepository extends ExpenseRepository {
+  _ControlledRepository() : super(firestore: FakeFirebaseFirestore());
+  final expenses = StreamController<CachedList<Expense>>();
+  final settlements = StreamController<CachedList<Settlement>>();
+
+  @override
+  Stream<CachedList<Expense>> watchExpenses(String householdId) =>
+      expenses.stream;
+
+  @override
+  Stream<CachedList<Settlement>> watchSettlements(String householdId) =>
+      settlements.stream;
+}
 
 /// Unit tests for the expenses module (S10, S15–S19).
 /// They use a fake Firestore, so no Firebase project or internet is needed.
@@ -157,6 +174,43 @@ void main() {
         throwsA(isA<ExpenseRepositoryException>()));
     final saved = await db.doc('households/$home/expenses/$id').get();
     expect(saved.data()!['paidById'], 'a'); // nothing was written
+  });
+
+  test('Cached data stays on screen and is marked offline after a moment',
+      () async {
+    final repo = _ControlledRepository();
+    final offline = ExpenseProvider(
+        repository: repo, offlineDelay: const Duration(milliseconds: 30));
+    offline.bind(householdId: home, currentUserId: 'a', memberIds: ['a', 'b']);
+    final saved = Expense(
+      id: 'e1',
+      title: 'Water',
+      amount: 40,
+      paidById: 'a',
+      date: DateTime(2026, 12, 20),
+      addedById: 'a',
+      participantIds: ['a', 'b'],
+    );
+
+    // No connection: Firestore answers from the copy on the device.
+    repo.expenses.add(CachedList([saved], isFromCache: true));
+    repo.settlements.add(const CachedList([], isFromCache: true));
+    await pumpEventQueue();
+    expect(offline.expenses.single.title, 'Water'); // saved data is shown
+    expect(offline.isOffline, false); // not yet: avoids a flashing banner
+
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(offline.isOffline, true);
+
+    // The connection is back: the server answers and the banner goes away.
+    repo.expenses.add(CachedList([saved], isFromCache: false));
+    repo.settlements.add(const CachedList([], isFromCache: false));
+    await pumpEventQueue();
+    expect(offline.isOffline, false);
+
+    offline.dispose();
+    await repo.expenses.close();
+    await repo.settlements.close();
   });
 
   test('A save that reaches the server is reported as synced', () async {
