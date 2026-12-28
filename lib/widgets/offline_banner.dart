@@ -59,3 +59,8 @@ class OfflineBanner extends StatelessWidget {
     );
   }
 }
+
+/// Added to a success message when a save was only stored on this device
+/// because the app is offline. Firestore sends it when the connection is back.
+String withSyncNote(String message, bool synced) =>
+    synced ? message : '$message · will sync when online';
