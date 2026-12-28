@@ -96,7 +96,8 @@ class HouseholdTestApp {
         TestHouseholdSession('sena'), id);
   }
 
-  Future<void> pump(WidgetTester tester, {double width = 390}) async {
+  Future<void> pump(WidgetTester tester,
+      {double width = 390, ExpenseRepository? expenseRepository}) async {
     tester.view.physicalSize = Size(width, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -108,7 +109,8 @@ class HouseholdTestApp {
         ShoppingProvider(repository: ShoppingRepository(firestore: db));
     // Expenses too; the app's ChangeNotifierProxyProvider disposes it.
     final expenses =
-        ExpenseProvider(repository: ExpenseRepository(firestore: db));
+        ExpenseProvider(
+            repository: expenseRepository ?? ExpenseRepository(firestore: db));
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
       provider.dispose();
