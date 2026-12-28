@@ -15,6 +15,7 @@ import '../../widgets/dialogs.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
+import '../../widgets/offline_banner.dart';
 
 /// Arguments for S12. Empty = add new food; itemId + batchId = edit that batch.
 class InventoryFormArgs {
@@ -108,14 +109,15 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
     final inventory = context.read<InventoryProvider>();
 
     setState(() => _saving = true);
+    bool synced = true;
     try {
       if (_isEdit) {
-        await inventory.updateFood(
+        synced = await inventory.updateFood(
           item: _item!, batch: _batch!, name: name, quantity: qty,
           unit: _unit, location: _location, expiry: expiry,
         );
       } else {
-        await inventory.addFood(name: name, quantity: qty, unit: _unit, location: _location, expiry: expiry);
+        synced = await inventory.addFood(name: name, quantity: qty, unit: _unit, location: _location, expiry: expiry);
       }
     } catch (e) {
       if (mounted) {
@@ -134,7 +136,7 @@ class _InventoryFormScreenState extends State<InventoryFormScreen> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(_isEdit ? '$name updated' : '$name saved to inventory')),
+      SnackBar(content: Text(withSyncNote(_isEdit ? '$name updated' : '$name saved to inventory', synced))),
     );
     Navigator.of(context).pop();
   }

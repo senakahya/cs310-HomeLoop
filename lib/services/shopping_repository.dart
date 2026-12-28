@@ -3,11 +3,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../data/firestore_paths.dart';
 import '../models/shopping_item.dart';
 import 'cached_list.dart';
+import 'offline_write.dart';
 
 /// Reads and writes the shared shopping list of one household in Cloud Firestore.
 ///
 /// Path: households/{householdId}/shoppingItems/{itemId} (see FirestorePaths
 /// and docs/firestore_schema.md, section 3.6).
+///
+/// Every write returns `true` when the server confirmed it and `false` when
+/// the app is offline and the change is only saved on the device for now
+/// (Firestore sends it when the connection is back). No save waits forever.
 ///
 /// Widgets never use this class directly; they go through ShoppingProvider.
 class ShoppingRepository {
@@ -31,14 +36,20 @@ class ShoppingRepository {
     return watchCached(_items(householdId), ShoppingItem.fromMap);
   }
 
+  Future<bool> _save(Future<void> write, String what, bool offline) async {
+    if (offline) return saveWithoutWaiting(write, what);
+    return waitForServer(write);
+  }
+
   /// Adds a new item that nobody has bought yet. `createdAt` is set by the
   /// server, as the schema asks.
-  Future<void> addItem(
+  Future<bool> addItem(
     String householdId, {
     required String name,
     required double quantity,
     required String unit,
     required String addedById,
+    bool offline = false,
   }) {
     final item = ShoppingItem(
       id: '',
@@ -47,46 +58,52 @@ class ShoppingRepository {
       unit: unit,
       addedById: addedById,
     );
-    return _items(householdId).add({
+    // doc() + set() instead of add(): the id is made on the device, so the
+    // write can start without waiting for the server.
+    final write = _items(householdId).doc().set({
       ...item.toMap(),
       'createdAt': FieldValue.serverTimestamp(),
     });
+    return _save(write, name, offline);
   }
 
   /// "Undo": writes the deleted item back with its original id and fields.
-  Future<void> restoreItem(String householdId, ShoppingItem item) {
+  Future<bool> restoreItem(String householdId, ShoppingItem item, {bool offline = false}) {
     final data = item.toMap();
     data['createdAt'] = item.createdAt ?? DateTime.now();
-    return _item(householdId, item.id).set(data);
+    return _save(_item(householdId, item.id).set(data), item.name, offline);
   }
 
-  Future<void> updateItem(
+  Future<bool> updateItem(
     String householdId,
     String itemId, {
     required String name,
     required double quantity,
     required String unit,
+    bool offline = false,
   }) {
-    return _item(householdId, itemId).update({
+    final write = _item(householdId, itemId).update({
       'name': name,
       'quantity': quantity,
       'unit': unit,
     });
+    return _save(write, name, offline);
   }
 
-  Future<void> deleteItem(String householdId, String itemId) {
-    return _item(householdId, itemId).delete();
+  Future<bool> deleteItem(String householdId, String itemId, {bool offline = false}) {
+    return _save(_item(householdId, itemId).delete(), 'the removal', offline);
   }
 
   /// Marks several items as bought by one member, in a single batch write.
   /// Sibel's purchase confirmation (S10) may do this together with creating
   /// the expense instead; it does not touch inventory or expenses.
-  Future<void> markPurchased(
+  Future<bool> markPurchased(
     String householdId,
     List<String> itemIds,
     String buyerId,
-    DateTime date,
-  ) {
+    DateTime date, {
+    bool offline = false,
+  }) {
     final batch = _db.batch();
     for (final id in itemIds) {
       batch.update(_item(householdId, id), {
@@ -95,6 +112,6 @@ class ShoppingRepository {
         'purchasedOn': date,
       });
     }
-    return batch.commit();
+    return _save(batch.commit(), 'the purchase', offline);
   }
 }

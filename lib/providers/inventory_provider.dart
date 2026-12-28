@@ -33,6 +33,11 @@ class InventoryProvider extends ChangeNotifier {
   String? _error;
   bool _isOffline = false;
   Timer? _offlineTimer;
+
+  /// Whether the last data from Firestore came from the cache. Unlike
+  /// [isOffline] it has no delay; saves use it to skip waiting for a server
+  /// that cannot be reached.
+  bool _fromCache = false;
   StorageLocation? _filter;
   bool _disposed = false;
 
@@ -103,6 +108,7 @@ class InventoryProvider extends ChangeNotifier {
     _offlineTimer?.cancel();
     _offlineTimer = null;
     _isOffline = false;
+    _fromCache = false;
 
     if (householdId == null) {
       _isLoading = false;
@@ -118,6 +124,7 @@ class InventoryProvider extends ChangeNotifier {
           _items = result.items;
           _isLoading = false;
           _error = null;
+          _fromCache = result.isFromCache;
           _updateOffline(result.isFromCache);
           notifyListeners();
         },
@@ -196,9 +203,14 @@ class InventoryProvider extends ChangeNotifier {
     return id;
   }
 
+  // Every save below returns true when the server confirmed it, and false
+  // when the app is offline and the change is only saved on this device for
+  // now (Firestore sends it later). Screens then say "will sync when online".
+  // No save waits forever.
+
   /// S12 add: if the same product already exists in the same place with the
   /// same unit, the new package becomes a new batch of that product.
-  Future<void> addFood({
+  Future<bool> addFood({
     required String name,
     required double quantity,
     required String unit,
@@ -215,8 +227,7 @@ class InventoryProvider extends ChangeNotifier {
       if (item.name.toLowerCase() == name.toLowerCase() &&
           item.location == location &&
           item.unit == unit) {
-        await _repository.addBatch(householdId, item, batch);
-        return;
+        return _repository.addBatch(householdId, item, batch, offline: _fromCache);
       }
     }
     final item = InventoryItem(
@@ -226,11 +237,11 @@ class InventoryProvider extends ChangeNotifier {
       location: location,
       batches: [batch],
     );
-    await _repository.saveItem(householdId, item);
+    return _repository.saveItem(householdId, item, offline: _fromCache);
   }
 
   /// S12 edit: changes the product details and one of its batches.
-  Future<void> updateFood({
+  Future<bool> updateFood({
     required InventoryItem item,
     required InventoryBatch batch,
     required String name,
@@ -238,16 +249,17 @@ class InventoryProvider extends ChangeNotifier {
     required String unit,
     required StorageLocation location,
     DateTime? expiry,
-  }) async {
-    await _repository.updateBatch(
+  }) {
+    return _repository.updateBatch(
       _requireHousehold,
-      itemId: item.id,
+      item: inventoryById(item.id) ?? item,
       batchId: batch.id,
       name: name,
       unit: unit,
       location: location,
       quantity: quantity,
       expiry: expiry,
+      offline: _fromCache,
     );
   }
 
@@ -255,20 +267,27 @@ class InventoryProvider extends ChangeNotifier {
   Future<InventoryItem> removeItem(InventoryItem item) async {
     final householdId = _requireHousehold;
     final backup = item.copy();
-    await _repository.deleteItem(householdId, item.id);
+    await _repository.deleteItem(householdId, item.id, offline: _fromCache);
     return backup;
   }
 
   /// "Undo" after a remove: writes the same document back.
-  Future<void> restoreItem(InventoryItem item) async {
-    await _repository.saveItem(_requireHousehold, item);
+  Future<bool> restoreItem(InventoryItem item) {
+    return _repository.saveItem(_requireHousehold, item, offline: _fromCache);
   }
 
   /// S14: reduces a batch after food is consumed or discarded.
   /// An empty batch is removed; when no batch is left the product is deleted.
-  /// Returns true if the whole product is used up.
-  Future<bool> useStock(InventoryItem item, InventoryBatch batch, double amount) {
-    return _repository.useStock(_requireHousehold, item.id, batch.id, amount);
+  /// `usedUp` is true if the whole product is used up.
+  Future<({bool usedUp, bool synced})> useStock(
+      InventoryItem item, InventoryBatch batch, double amount) {
+    return _repository.useStock(
+      _requireHousehold,
+      inventoryById(item.id) ?? item,
+      batch.id,
+      amount,
+      offline: _fromCache,
+    );
   }
 
   @override

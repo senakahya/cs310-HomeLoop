@@ -14,6 +14,7 @@ import '../../widgets/bottom_actions.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
+import '../../widgets/offline_banner.dart';
 
 class StockUpdateArgs {
   final String itemId;
@@ -71,8 +72,11 @@ class _StockUpdateScreenState extends State<StockUpdateScreen> {
     final item = _item!;
     setState(() => _saving = true);
     bool used = false;
+    bool synced = true;
     try {
-      used = await context.read<InventoryProvider>().useStock(item, _batch!, _amount);
+      final result = await context.read<InventoryProvider>().useStock(item, _batch!, _amount);
+      used = result.usedUp;
+      synced = result.synced;
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -82,9 +86,12 @@ class _StockUpdateScreenState extends State<StockUpdateScreen> {
     if (!mounted) return;
     final verb = _discarded ? 'discarded' : 'consumed';
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(used
-          ? '${item.name} is used up and was removed from the inventory'
-          : '${Fmt.qty(_amount)} ${item.unit} ${item.name} marked as $verb'),
+      content: Text(withSyncNote(
+        used
+            ? '${item.name} is used up and was removed from the inventory'
+            : '${Fmt.qty(_amount)} ${item.unit} ${item.name} marked as $verb',
+        synced,
+      )),
     ));
     if (used) {
       // The detail screen (S13) would be empty, so go back to the inventory list.

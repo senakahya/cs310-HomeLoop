@@ -14,6 +14,7 @@ import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/inputs.dart';
 import '../../widgets/load_states.dart';
+import '../../widgets/offline_banner.dart';
 
 /// S09 · Add / edit shopping item.
 /// Form with two text fields + inline validation, and a confirmation dialog
@@ -76,11 +77,12 @@ class _ShoppingItemFormScreenState extends State<ShoppingItemFormScreen> {
     final qty = double.parse(_quantity.text.replaceAll(',', '.'));
 
     setState(() => _saving = true);
+    bool synced = true;
     try {
       if (_isEdit) {
-        await shopping.updateItem(widget.item!, name, qty, _unit);
+        synced = await shopping.updateItem(widget.item!, name, qty, _unit);
       } else {
-        await shopping.addItem(name, qty, _unit);
+        synced = await shopping.addItem(name, qty, _unit);
       }
     } catch (e) {
       if (!mounted) return;
@@ -97,7 +99,7 @@ class _ShoppingItemFormScreenState extends State<ShoppingItemFormScreen> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(_isEdit ? '$name updated' : '$name added to the list')),
+      SnackBar(content: Text(withSyncNote(_isEdit ? '$name updated' : '$name added to the list', synced))),
     );
     Navigator.of(context).pop();
   }

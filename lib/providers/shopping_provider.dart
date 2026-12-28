@@ -26,6 +26,11 @@ class ShoppingProvider extends ChangeNotifier {
   bool _disposed = false;
   Timer? _offlineTimer;
 
+  /// Whether the last data from Firestore came from the cache. Unlike
+  /// [isOffline] it has no delay; saves use it to skip waiting for a server
+  /// that cannot be reached.
+  bool _fromCache = false;
+
   // ------------------------------------------------------------------ state
   String? get householdId => _householdId;
   bool get hasHousehold => _householdId != null;
@@ -89,6 +94,7 @@ class ShoppingProvider extends ChangeNotifier {
     _offlineTimer?.cancel();
     _offlineTimer = null;
     _isOffline = false;
+    _fromCache = false;
 
     if (householdId == null) {
       _isLoading = false;
@@ -104,6 +110,7 @@ class ShoppingProvider extends ChangeNotifier {
           _items = result.items;
           _isLoading = false;
           _error = null;
+          _fromCache = result.isFromCache;
           _updateOffline(result.isFromCache);
           notifyListeners();
         },
@@ -159,45 +166,52 @@ class ShoppingProvider extends ChangeNotifier {
     return id;
   }
 
+  // Every save below returns true when the server confirmed it, and false
+  // when the app is offline and the change is only saved on this device for
+  // now (Firestore sends it later). Screens then say "will sync when online".
+  // No save waits forever.
+
   /// S09 add (also used by "Add to shopping list" on S13 and by recipes).
-  Future<void> addItem(String name, double quantity, String unit) {
+  Future<bool> addItem(String name, double quantity, String unit) {
     return _repository.addItem(
       _requireHousehold,
       name: name,
       quantity: quantity,
       unit: unit,
       addedById: _userId,
+      offline: _fromCache,
     );
   }
 
   /// S09 edit.
-  Future<void> updateItem(ShoppingItem item, String name, double quantity, String unit) {
+  Future<bool> updateItem(ShoppingItem item, String name, double quantity, String unit) {
     return _repository.updateItem(
       _requireHousehold,
       item.id,
       name: name,
       quantity: quantity,
       unit: unit,
+      offline: _fromCache,
     );
   }
 
   /// S08 swipe-to-remove / S09 delete. Returns a copy for [restoreItem].
   Future<ShoppingItem> removeItem(ShoppingItem item) async {
     final backup = item.copy();
-    await _repository.deleteItem(_requireHousehold, item.id);
+    await _repository.deleteItem(_requireHousehold, item.id, offline: _fromCache);
     return backup;
   }
 
   /// "Undo": writes the same document back with the same id.
   /// The Security Rules only let the member who added an item create it again,
   /// so Undo of another member's item can fail; the screen then shows an error.
-  Future<void> restoreItem(ShoppingItem item) {
-    return _repository.restoreItem(_requireHousehold, item);
+  Future<bool> restoreItem(ShoppingItem item) {
+    return _repository.restoreItem(_requireHousehold, item, offline: _fromCache);
   }
 
   /// S10: records who bought the items. It does NOT change inventory or expenses.
-  Future<void> markPurchased(List<String> itemIds, String buyerId, DateTime date) {
-    return _repository.markPurchased(_requireHousehold, itemIds, buyerId, date);
+  Future<bool> markPurchased(List<String> itemIds, String buyerId, DateTime date) {
+    return _repository.markPurchased(_requireHousehold, itemIds, buyerId, date, offline: _fromCache);
   }
 
   @override
