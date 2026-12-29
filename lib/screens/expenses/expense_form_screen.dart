@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +8,7 @@ import '../../data/formatters.dart';
 import '../../models/expense.dart';
 import '../../providers/expense_provider.dart';
 import '../../providers/household_provider.dart';
+import '../../services/expense_draft_store.dart';
 import '../../services/expense_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -38,6 +41,12 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   Expense? _editing;
   bool _saving = false;
 
+  /// An unfinished new expense is kept on the device (see ExpenseDraftStore),
+  /// per user and household. Not used when editing an existing expense.
+  static const _drafts = ExpenseDraftStore();
+  String? _draftUser;
+  String? _draftHome;
+
   @override
   void initState() {
     super.initState();
@@ -56,6 +65,56 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       }
     }
     _amount.addListener(() => setState(() {}));
+
+    if (id == null) {
+      final homes = context.read<HouseholdProvider>();
+      _draftUser = homes.userId;
+      _draftHome = homes.householdId;
+      _restoreDraft();
+      _amount.addListener(_saveDraft);
+      _title.addListener(_saveDraft);
+    }
+  }
+
+  /// Puts back what was typed last time, unless the user already started typing.
+  Future<void> _restoreDraft() async {
+    final user = _draftUser;
+    final home = _draftHome;
+    if (user == null || home == null) return;
+    final draft = await _drafts.load(user, home);
+    if (draft == null || !mounted) return;
+    if (_amount.text.isNotEmpty || _title.text.isNotEmpty) return;
+    final members = context.read<HouseholdProvider>().members;
+    final earliest = Fmt.today().subtract(const Duration(days: 365));
+    final date = draft.date;
+    setState(() {
+      _amount.text = draft.amount;
+      _title.text = draft.title;
+      if (members.any((m) => m.id == draft.paidById)) _paidById = draft.paidById!;
+      if (date != null && !date.isBefore(earliest) && !date.isAfter(Fmt.today())) {
+        _date = date;
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Your unsaved expense was restored'),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  void _saveDraft() {
+    final user = _draftUser;
+    final home = _draftHome;
+    if (user == null || home == null) return;
+    unawaited(_drafts.save(
+      user,
+      home,
+      ExpenseDraft(
+        amount: _amount.text,
+        title: _title.text,
+        paidById: _paidById,
+        date: _date,
+      ),
+    ));
   }
 
   @override
@@ -74,7 +133,10 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       firstDate: Fmt.today().subtract(const Duration(days: 365)),
       lastDate: Fmt.today(),
     );
-    if (picked != null) setState(() => _date = picked);
+    if (picked != null) {
+      setState(() => _date = picked);
+      _saveDraft();
+    }
   }
 
   /// Validates the form, then creates or updates the expense in Firestore
@@ -115,6 +177,9 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
             result, editing == null ? 'Expense saved' : 'Expense updated')),
         behavior: SnackBarBehavior.floating,
       ));
+      if (editing == null && _draftUser != null && _draftHome != null) {
+        unawaited(_drafts.clear(_draftUser!, _draftHome!)); // saved: no draft
+      }
       navigator.pop();
     } on ExpenseRepositoryException catch (e) {
       // Stay on the form so nothing typed is lost; explain what went wrong.
@@ -201,7 +266,10 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                       label: m.id == homes.userId ? 'You' : m.name,
                       selected: m.id == _paidById,
                       leading: MemberAvatar(member: m, size: 24),
-                      onTap: () => setState(() => _paidById = m.id),
+                      onTap: () {
+                        setState(() => _paidById = m.id);
+                        _saveDraft();
+                      },
                     ),
                 ],
               ),

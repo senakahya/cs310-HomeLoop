@@ -4,7 +4,9 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:homeloop/models/expense.dart';
 import 'package:homeloop/services/cached_list.dart';
 import 'package:homeloop/services/expense_repository.dart';
+import 'package:homeloop/services/expense_draft_store.dart';
 import 'package:homeloop/widgets/floating_tab_bar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'support/household_test_app.dart';
 
 /// Reads the fake Firestore but reports every list as coming from the
@@ -25,6 +27,9 @@ class _OfflineRepository extends ExpenseRepository {
 
 /// Widget tests for the Expenses tab (S15) and the expense form (S16).
 void main() {
+  // Every test starts with nothing saved on the device.
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   Future<void> openExpenses(WidgetTester tester) async {
     final bar = find.byType(FloatingTabBar);
     await tester.tap(find.descendant(
@@ -78,6 +83,24 @@ void main() {
 
     expect(find.text('Offline · showing saved data'), findsOneWidget);
     expect(find.text('Water delivery'), findsOneWidget);
+  });
+
+  testWidgets('S16 brings back an expense that was typed but not saved',
+      (tester) async {
+    final app = await HouseholdTestApp.create();
+    SharedPreferences.setMockInitialValues({
+      ExpenseDraftStore.keyFor('sena', app.firstId):
+          '{"amount":"45","title":"Taxi home"}',
+    });
+    await app.pump(tester);
+    await openExpenses(tester);
+
+    await tester.tap(find.text('Add first expense'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Taxi home'), findsOneWidget);
+    expect(find.text('45'), findsOneWidget);
+    expect(find.text('Your unsaved expense was restored'), findsOneWidget);
   });
 
   testWidgets('S16 shows inline errors when the form is empty',
