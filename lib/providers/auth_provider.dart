@@ -76,7 +76,10 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Runs one login or sign-up request at a time. A second quick tap can
+  /// arrive before the button is disabled, so it is ignored here.
   Future<bool> _run(Future<void> Function() action) async {
+    if (_isLoading) return false;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
