@@ -103,6 +103,33 @@ void main() {
     expect(find.text('Your unsaved expense was restored'), findsOneWidget);
   });
 
+  testWidgets('S17 offers a way back when the open expense is deleted',
+      (tester) async {
+    final app = await HouseholdTestApp.create();
+    final doc =
+        await app.db.collection('households/${app.firstId}/expenses').add({
+      'title': 'Water delivery',
+      'amount': 80,
+      'paidById': 'sena',
+      'date': DateTime.now(),
+      'category': 'bills',
+      'addedById': 'sena',
+      'participantIds': ['sena', 'zisan'],
+    });
+    await app.pump(tester);
+    await openExpenses(tester);
+    await tester.tap(find.text('Water delivery'));
+    await tester.pumpAndSettle();
+
+    await doc.delete(); // deleted by another member on their phone
+    await tester.pumpAndSettle();
+
+    expect(find.text('This expense was deleted'), findsOneWidget);
+    await tester.tap(find.text('Back to expenses'));
+    await tester.pumpAndSettle();
+    expect(find.text('No expenses yet'), findsOneWidget);
+  });
+
   testWidgets('S16 shows inline errors when the form is empty',
       (tester) async {
     final app = await HouseholdTestApp.create();

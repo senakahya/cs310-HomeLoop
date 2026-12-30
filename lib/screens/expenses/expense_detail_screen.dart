@@ -14,17 +14,38 @@ import '../../widgets/app_button.dart';
 import '../../widgets/app_card.dart';
 import '../../widgets/bottom_actions.dart';
 import '../../widgets/dialogs.dart';
+import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/member_avatar.dart';
 import '../../widgets/status_badge.dart';
 import 'expense_helpers.dart';
 
 /// S17 · Expense detail – who paid and each member's equal share.
-class ExpenseDetailScreen extends StatelessWidget {
+class ExpenseDetailScreen extends StatefulWidget {
   final String expenseId;
   const ExpenseDetailScreen({super.key, required this.expenseId});
 
+  @override
+  State<ExpenseDetailScreen> createState() => _ExpenseDetailScreenState();
+}
+
+class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
+  /// True while a delete is being confirmed or saved: a second quick tap on
+  /// Delete is ignored, so the expense is not deleted (and the screen not
+  /// closed) twice.
+  bool _deleting = false;
+
   Future<void> _delete(BuildContext context, Expense expense) async {
+    if (_deleting) return;
+    _deleting = true;
+    try {
+      await _confirmAndDelete(context, expense);
+    } finally {
+      if (mounted) _deleting = false;
+    }
+  }
+
+  Future<void> _confirmAndDelete(BuildContext context, Expense expense) async {
     final ok = await showConfirmDialog(
       context,
       title: 'Delete this expense?',
@@ -62,9 +83,29 @@ class ExpenseDetailScreen extends StatelessWidget {
         if (provider.isLoading) {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
-        final expense = provider.expenseById(expenseId);
+        final expense = provider.expenseById(widget.expenseId);
         if (expense == null) {
-          return const Scaffold(body: Center(child: Text('This expense was deleted.')));
+          // Someone (maybe on another phone) deleted it while it was open:
+          // say so and offer a way back instead of a dead end.
+          return Scaffold(
+            body: SafeArea(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
+                children: [
+                  const ScreenHeader(title: 'Expense'),
+                  EmptyState(
+                    icon: Icons.receipt_long_outlined,
+                    color: AppColors.indigo,
+                    background: AppColors.indigoSoft,
+                    title: 'This expense was deleted',
+                    message: 'It is no longer in your household. Balances are already updated.',
+                    buttonLabel: 'Back to expenses',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+          );
         }
         final share = provider.shareOf(expense);
         final payer = homes.memberById(expense.paidById);
