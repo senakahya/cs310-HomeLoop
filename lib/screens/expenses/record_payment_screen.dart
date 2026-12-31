@@ -57,7 +57,7 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
   Future<void> _record() async {
     if (_saving || !_formKey.currentState!.validate()) return;
     final homes = context.read<HouseholdProvider>();
-    final amount = double.parse(_amount.text.replaceAll(',', '.'));
+    final amount = parseAmount(_amount.text)!; // checked by the validator
     final from = homes.memberById(widget.payment.fromId);
     final to = homes.memberById(widget.payment.toId);
 
@@ -140,9 +140,9 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                 validator: (v) {
-                  final value = double.tryParse((v ?? '').replaceAll(',', '.'));
-                  if (value == null) return 'Enter the amount';
-                  if (value <= 0) return 'Amount must be more than 0';
+                  final error = validateAmount(v);
+                  if (error != null) return error;
+                  final value = parseAmount(v)!;
                   if (value > widget.payment.amount + 0.001) {
                     return 'Can be at most ${Fmt.money(widget.payment.amount, homes.currency)}';
                   }

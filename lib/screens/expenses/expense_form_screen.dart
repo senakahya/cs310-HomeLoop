@@ -124,7 +124,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     super.dispose();
   }
 
-  double get _amountValue => double.tryParse(_amount.text.replaceAll(',', '.')) ?? 0;
+  double get _amountValue => parseAmount(_amount.text) ?? 0;
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -235,13 +235,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                 icon: Icons.payments_outlined,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
-                validator: (v) {
-                  final value = double.tryParse((v ?? '').replaceAll(',', '.'));
-                  if (value == null) return 'Enter the amount';
-                  if (value <= 0) return 'Amount must be more than 0';
-                  if (value > 1000000) return 'Amount is too large';
-                  return null;
-                },
+                validator: (v) => validateAmount(v),
               ),
               AppTextField(
                 label: 'Description',
