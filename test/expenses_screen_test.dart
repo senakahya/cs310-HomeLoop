@@ -130,6 +130,25 @@ void main() {
     expect(find.text('No expenses yet'), findsOneWidget);
   });
 
+  testWidgets('S16 refuses an amount with more than 2 decimals',
+      (tester) async {
+    final app = await HouseholdTestApp.create();
+    await app.pump(tester);
+    await openExpenses(tester);
+    await tester.tap(find.text('Add first expense'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField).at(0), '10.999');
+    await tester.enterText(find.byType(TextFormField).at(1), 'Taxi');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Use at most 2 decimals'), findsOneWidget);
+    final saved =
+        await app.db.collection('households/${app.firstId}/expenses').get();
+    expect(saved.docs, isEmpty); // nothing was written
+  });
+
   testWidgets('S16 shows inline errors when the form is empty',
       (tester) async {
     final app = await HouseholdTestApp.create();

@@ -83,7 +83,7 @@ class _ConfirmPurchaseScreenState extends State<ConfirmPurchaseScreen> {
             buyerId: _buyerId,
             date: _date,
             amount: _addExpense
-                ? double.parse(_amount.text.replaceAll(',', '.'))
+                ? parseAmount(_amount.text)
                 : null,
             title: _expenseTitle(names),
           );
@@ -215,11 +215,7 @@ class _ConfirmPurchaseScreenState extends State<ConfirmPurchaseScreen> {
                         inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))],
                         validator: (v) {
                           if (!_addExpense) return null;
-                          final value = double.tryParse((v ?? '').replaceAll(',', '.'));
-                          if (value == null) return 'Enter the amount';
-                          if (value <= 0) return 'Amount must be more than 0';
-                          if (value > 1000000) return 'Amount is too large';
-                          return null;
+                          return validateAmount(v);
                         },
                       ),
                     ] else

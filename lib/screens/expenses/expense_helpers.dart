@@ -2,6 +2,28 @@ import '../../models/member.dart';
 import '../../providers/household_provider.dart';
 import '../../services/expense_repository.dart';
 
+/// Reads an amount typed by the user ("12.50" or "12,50"); null if it is not
+/// a plain number.
+double? parseAmount(String? input) {
+  final text = (input ?? '').trim().replaceAll(',', '.');
+  if (!RegExp(r'^\d+(\.\d+)?$').hasMatch(text)) return null;
+  return double.tryParse(text);
+}
+
+/// Checks an amount field (S10, S16, S19). Returns the error to show under
+/// the field, or null when the amount is fine. Money has at most 2 decimals,
+/// so "10.999" or "1.2.3" are refused instead of being saved wrongly.
+String? validateAmount(String? input, {double max = 1000000}) {
+  final text = (input ?? '').trim().replaceAll(',', '.');
+  if (text.isEmpty) return 'Enter the amount';
+  if (RegExp(r'^\d+\.\d{3,}$').hasMatch(text)) return 'Use at most 2 decimals';
+  final value = parseAmount(text);
+  if (value == null) return 'Enter a valid amount, like 12.50';
+  if (value <= 0) return 'Amount must be more than 0';
+  if (value > max) return 'Amount is too large';
+  return null;
+}
+
 /// SnackBar text after a save. [done] is the normal message ("Expense saved");
 /// without a connection the change is kept on the phone and synced later.
 String saveMessage(SaveResult result, String done) => result.synced
