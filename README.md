@@ -30,13 +30,26 @@ Changes made by one member appear for the other members of the household right a
 - **Firebase Authentication** for accounts
 - **Cloud Firestore** for household data and live synchronisation, protected by security rules
 - **Provider** for shared app state
-- **SharedPreferences** for small local settings
+- **SharedPreferences** for small local data (settings and unsaved forms)
 
 ## Data
 
 All data is stored in Cloud Firestore. Each user has a private profile under their Firebase Auth user ID, and each household keeps its shopping list, inventory, expenses and payments in its own subcollections, readable only by its members. The recipe catalog is a shared collection that the app only reads; it was filled with `tool/seed_recipes.py`.
 
 The full schema is described in [docs/firestore_schema.md](docs/firestore_schema.md) and the security rules are in [firestore.rules](firestore.rules).
+
+## Offline use and local storage
+
+HomeLoop keeps working without a connection.
+
+- **Cached data:** Cloud Firestore keeps the last loaded data on the device (its built-in offline persistence). Without a connection, the shopping list, kitchen inventory, expenses and balances still show this data, with an **"Offline · showing saved data"** banner so users know it may be out of date. When the connection is back, the data refreshes and the banner disappears by itself.
+- **Changes made offline:** adding, editing or deleting a record without a connection does not load forever. The change is saved on the device at once, shown in the lists, and sent to Firestore when the connection is back; the app says so ("… offline. It will sync when you're back online."). Confirming a purchase needs the server (it checks that nobody bought the items in the meantime), so without a connection it shows a clear error instead.
+- **Local settings and state (SharedPreferences):** the kitchen inventory location filter, and an unfinished Add expense form, which comes back when the form is opened again.
+- **Separate per user:** saved settings and drafts are stored per user, and logging out clears the Firestore data cached on the device, so another user of the same phone never sees the previous user's data.
+- **Broken or missing saved data** never crashes the app: it falls back to default values or an empty form.
+- No passwords or keys are stored on the device.
+
+Persistence and caching code lives in `lib/services/` (for example `cached_list.dart`, `expense_draft_store.dart`, `inventory_filter_prefs.dart` and `local_cache_cleaner.dart`), not in widgets.
 
 ## Project structure
 
@@ -75,6 +88,14 @@ To run the tests:
 ```sh
 flutter test
 ```
+
+The tests use a fake Firestore and mock local storage, so they need no Firebase project or internet connection. They include unit tests (models with missing fields, input validation, balances and payments, provider logic, saving and restoring local data, offline behaviour) and widget tests (empty states, form errors, the offline banner, navigation). The Firestore security rules have their own tests in `test/firestore_rules/`.
+
+## Known issues
+
+- If two members edit the same expense at the same moment, the last save wins.
+- Expenses are always split equally; uneven splits are not supported yet.
+- Confirming a purchase needs an internet connection.
 
 ## Team
 
