@@ -17,6 +17,7 @@ import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/member_avatar.dart';
 import '../../widgets/sign_out_button.dart';
+import '../auth/auth_validators.dart';
 
 /// Account details, profile editing and sign out, separate from household
 /// management (S07).
@@ -189,16 +190,20 @@ class _EditProfileFormState extends State<_EditProfileForm> {
       _colorHex != widget.profile.colorHex.toUpperCase();
 
   Future<void> _save() async {
+    final profiles = context.read<ProfileProvider>();
+    if (profiles.isSaving) return; // a second quick tap
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await context
-        .read<ProfileProvider>()
-        .save(name: _name.text, colorHex: _colorHex);
+    final result = await profiles.save(name: _name.text, colorHex: _colorHex);
     messenger.showSnackBar(SnackBar(
-      content: Text(ok
-          ? 'Profile saved.'
-          : 'Could not save your profile. Please try again.'),
+      content: Text(switch (result) {
+        ProfileSaveResult.saved => 'Profile saved.',
+        ProfileSaveResult.savedOffline =>
+          "Profile saved offline. It will sync when you're back online.",
+        ProfileSaveResult.failed =>
+          'Could not save your profile. Please try again.',
+      }),
     ));
   }
 
@@ -217,12 +222,7 @@ class _EditProfileFormState extends State<_EditProfileForm> {
             icon: Icons.person_outline_rounded,
             textInputAction: TextInputAction.done,
             onChanged: (_) => setState(() {}),
-            validator: (v) {
-              final name = v?.trim() ?? '';
-              if (name.isEmpty) return 'Name is required';
-              if (name.length > 120) return 'Use at most 120 characters';
-              return null;
-            },
+            validator: AuthValidators.name,
           ),
           const Text('Avatar colour', style: AppTextStyles.label),
           const SizedBox(height: AppSpacing.sm),

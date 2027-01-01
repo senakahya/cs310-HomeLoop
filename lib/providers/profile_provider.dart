@@ -5,6 +5,10 @@ import 'package:flutter/foundation.dart';
 import '../models/user_profile.dart';
 import '../services/user_repository.dart';
 
+/// Result of saving the profile. [savedOffline] means the change is on this
+/// device and is sent to the server when the connection is back.
+enum ProfileSaveResult { saved, savedOffline, failed }
+
 /// Shared state for the signed-in user's profile (name and avatar colour).
 ///
 /// It follows the signed-in user through [bind], which main.dart calls every
@@ -76,20 +80,20 @@ class ProfileProvider extends ChangeNotifier {
     bind(uid);
   }
 
-  /// Saves a new name and colour. Returns true when Firestore accepted the
-  /// change; the screen shows a SnackBar either way.
-  Future<bool> save({required String name, required String colorHex}) async {
+  /// Saves a new name and colour. The screen shows a SnackBar for the result.
+  Future<ProfileSaveResult> save(
+      {required String name, required String colorHex}) async {
     final current = _profile;
-    if (current == null || _isSaving) return false;
+    if (current == null || _isSaving) return ProfileSaveResult.failed;
     _isSaving = true;
     notifyListeners();
     try {
-      await _repository.updateProfile(
+      final synced = await _repository.updateProfile(
         current.copyWith(name: name.trim(), colorHex: colorHex),
       );
-      return true;
+      return synced ? ProfileSaveResult.saved : ProfileSaveResult.savedOffline;
     } catch (_) {
-      return false;
+      return ProfileSaveResult.failed;
     } finally {
       _isSaving = false;
       notifyListeners();
