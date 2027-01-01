@@ -21,9 +21,14 @@ import 'theme/app_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  final authService = AuthService();
+  // Finish a logout that was interrupted before its cached data was deleted.
+  await authService
+      .clearLocalData()
+      .timeout(const Duration(seconds: 5), onTimeout: () {});
   runApp(MultiProvider(
     providers: [
-      ChangeNotifierProvider(create: (_) => AuthProvider(AuthService())),
+      ChangeNotifierProvider(create: (_) => AuthProvider(authService)),
       // Follows the signed-in user and loads users/{uid} for the Profile.
       ChangeNotifierProxyProvider<AuthProvider, ProfileProvider>(
         create: (_) => ProfileProvider(),

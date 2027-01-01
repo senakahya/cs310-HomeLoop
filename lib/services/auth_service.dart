@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 
+import 'local_cache_cleaner.dart';
 import 'user_repository.dart';
 
 /// A sign-up, login or logout failure with a message that can be shown to
@@ -21,12 +22,15 @@ class AuthException implements Exception {
 /// This is the only class that talks to FirebaseAuth. Widgets use it through
 /// AuthProvider and never call Firebase directly.
 class AuthService {
-  AuthService({FirebaseAuth? auth, UserRepository? users})
+  AuthService(
+      {FirebaseAuth? auth, UserRepository? users, LocalCacheCleaner? cache})
       : _auth = auth ?? FirebaseAuth.instance,
-        _users = users ?? UserRepository();
+        _users = users ?? UserRepository(),
+        _cache = cache ?? LocalCacheCleaner();
 
   final FirebaseAuth _auth;
   final UserRepository _users;
+  final LocalCacheCleaner _cache;
 
   /// Emits the signed-in user, or null after logout. Firebase restores the
   /// saved session on app start, so a returning user stays signed in.
@@ -43,6 +47,7 @@ class AuthService {
     required String email,
     required String password,
   }) async {
+    await clearLocalData(); // finish the previous user's logout first
     final UserCredential credential;
     try {
       credential = await _auth.createUserWithEmailAndPassword(
@@ -79,6 +84,7 @@ class AuthService {
     required String email,
     required String password,
   }) async {
+    await clearLocalData(); // finish the previous user's logout first
     try {
       final credential = await _auth.signInWithEmailAndPassword(
         email: email.trim(),
@@ -90,7 +96,23 @@ class AuthService {
     }
   }
 
-  Future<void> signOut() => _auth.signOut();
+  /// Ends the session and marks the device's Firestore cache for clearing.
+  /// Call [clearLocalData] once the app has stopped showing the user's data.
+  Future<void> signOut() async {
+    await _cache.markForClearing();
+    try {
+      await _auth.signOut();
+    } catch (_) {
+      await _cache.cancelClearing();
+      rethrow;
+    }
+  }
+
+  /// Deletes the signed-out user's cached data. Does nothing without a logout.
+  Future<void> clearLocalData() => _cache.clearIfMarked();
+
+  /// Whether changes made offline would be lost by logging out now.
+  Future<bool> hasUnsentChanges() => _cache.hasUnsentChanges();
 
   /// Turns Firebase Auth error codes into short, clear messages.
   ///

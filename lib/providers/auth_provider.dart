@@ -65,10 +65,18 @@ class AuthProvider extends ChangeNotifier {
     return _run(() => _service.signIn(email: email, password: password));
   }
 
+  /// Signs out, lets every provider drop the user's data and stop listening,
+  /// and then deletes the data Firestore cached on the device.
   Future<void> signOut() async {
     _errorMessage = null;
     await _service.signOut();
+    _user = null;
+    notifyListeners();
+    await _service.clearLocalData();
   }
+
+  /// Whether changes made offline would be lost by logging out now.
+  Future<bool> hasUnsentChanges() => _service.hasUnsentChanges();
 
   void clearError() {
     if (_errorMessage == null) return;

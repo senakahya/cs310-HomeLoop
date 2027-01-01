@@ -3,9 +3,9 @@ import 'package:provider/provider.dart';
 
 import '../../providers/household_provider.dart';
 import '../../routes/app_routes.dart';
-import '../../services/household_session.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/feedback_widgets.dart';
+import '../../widgets/sign_out_button.dart';
 import '../auth/login_screen.dart';
 import '../shell/main_shell.dart';
 import 'choose_household_screen.dart';
@@ -77,19 +77,7 @@ class _Problem extends StatelessWidget {
           InfoNote(title: title, text: message, tone: NoteTone.error),
           const SizedBox(height: 16),
           AppButton(label: label, onPressed: onRetry),
-          TextButton(
-              onPressed: () async {
-                try {
-                  await context.read<HouseholdSession>().signOut();
-                } catch (_) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content:
-                            Text('Could not sign out. Please try again.')));
-                  }
-                }
-              },
-              child: const Text('Sign out')),
+          const SignOutButton(style: AppButtonStyle.text),
         ]),
       ))));
 }
