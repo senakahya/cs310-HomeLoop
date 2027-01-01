@@ -4,24 +4,26 @@ import '../models/inventory_item.dart';
 
 /// Remembers the location filter of the inventory screen (All / Fridge /
 /// Freezer / Pantry) with SharedPreferences, so it is restored when the app
-/// is opened again.
+/// is opened again. The key includes the user: another account on the same
+/// phone never gets someone else's filter.
 class InventoryFilterPrefs {
-  static const _key = 'inventory_location_filter';
+  static String keyFor(String userId) => 'inventory_location_filter_$userId';
   static const _all = 'all';
 
   /// null = "All".
-  Future<StorageLocation?> load() async {
+  Future<StorageLocation?> load(String userId) async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_key);
-    if (saved == null || saved == _all) return null;
+    final saved = prefs.get(keyFor(userId));
+    // Missing, "All" or a broken value of another type.
+    if (saved is! String || saved == _all) return null;
     for (final loc in StorageLocation.values) {
       if (loc.name == saved) return loc;
     }
     return null;
   }
 
-  Future<void> save(StorageLocation? filter) async {
+  Future<void> save(String userId, StorageLocation? filter) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_key, filter?.name ?? _all);
+    await prefs.setString(keyFor(userId), filter?.name ?? _all);
   }
 }

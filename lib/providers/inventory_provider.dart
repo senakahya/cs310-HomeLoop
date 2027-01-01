@@ -19,9 +19,7 @@ class InventoryProvider extends ChangeNotifier {
     InventoryRepository? repository,
     InventoryFilterPrefs? filterPrefs,
   })  : _repository = repository ?? InventoryRepository(),
-        _filterPrefs = filterPrefs ?? InventoryFilterPrefs() {
-    _loadFilter();
-  }
+        _filterPrefs = filterPrefs ?? InventoryFilterPrefs();
 
   final InventoryRepository _repository;
   final InventoryFilterPrefs _filterPrefs;
@@ -38,7 +36,12 @@ class InventoryProvider extends ChangeNotifier {
   /// [isOffline] it has no delay; saves use it to skip waiting for a server
   /// that cannot be reached.
   bool _fromCache = false;
+  String? _userId;
   StorageLocation? _filter;
+
+  /// Goes up when the user or the filter changes, so a saved filter that
+  /// arrives too late is ignored.
+  int _filterVersion = 0;
   bool _disposed = false;
 
   // ------------------------------------------------------------------ state
@@ -88,10 +91,11 @@ class InventoryProvider extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- loading
-  /// Tells the provider which household it works for. Called by the household
+  /// Tells the provider which household and user it works for. Called by the household
   /// provider (ChangeNotifierProxyProvider in main.dart) whenever the signed-in
   /// user or the selected household changes. null = no household yet.
-  void bind({required String? householdId}) {
+  void bind({required String? householdId, required String? userId}) {
+    _setUser(userId);
     if (householdId == null && _householdId == null) return;
     setHousehold(householdId);
   }
@@ -175,10 +179,20 @@ class InventoryProvider extends ChangeNotifier {
   }
 
   // ----------------------------------------------------------------- filter
-  Future<void> _loadFilter() async {
+  /// Drops the previous user's filter and loads the one [userId] saved.
+  void _setUser(String? userId) {
+    if (userId == _userId) return;
+    _userId = userId;
+    _filter = null;
+    final version = ++_filterVersion;
+    notifyListeners();
+    if (userId != null) unawaited(_loadFilter(userId, version));
+  }
+
+  Future<void> _loadFilter(String userId, int version) async {
     try {
-      final saved = await _filterPrefs.load();
-      if (_disposed) return;
+      final saved = await _filterPrefs.load(userId);
+      if (_disposed || version != _filterVersion) return;
       _filter = saved;
       notifyListeners();
     } catch (e) {
@@ -188,9 +202,12 @@ class InventoryProvider extends ChangeNotifier {
 
   Future<void> setFilter(StorageLocation? filter) async {
     _filter = filter;
+    _filterVersion++;
     notifyListeners();
+    final userId = _userId;
+    if (userId == null) return;
     try {
-      await _filterPrefs.save(filter);
+      await _filterPrefs.save(userId, filter);
     } catch (e) {
       debugPrint('InventoryProvider: could not save the filter: $e');
     }
