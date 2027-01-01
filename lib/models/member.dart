@@ -52,7 +52,12 @@ class Member {
 
   Color get color => Color(int.parse('FF${validColor(colorHex)}', radix: 16));
 
-  String get initial => name.isEmpty ? '?' : name.substring(0, 1).toUpperCase();
+  /// First visible character of the name. Uses `characters`, because cutting an
+  /// emoji in half with substring makes Flutter throw while drawing the text.
+  String get initial {
+    final trimmed = name.trim();
+    return trimmed.isEmpty ? '?' : trimmed.characters.first.toUpperCase();
+  }
 
   /// Avatar loaded from the network (Step 2.2 requirement: network image).
   /// ui-avatars.com draws the member's initial on the member's colour.
