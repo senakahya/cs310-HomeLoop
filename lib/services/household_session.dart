@@ -5,6 +5,9 @@ import '../providers/auth_provider.dart';
 abstract class HouseholdSession {
   Stream<String?> get userIds;
   Future<void> signOut();
+
+  /// Whether changes made offline would be lost by signing out now.
+  Future<bool> hasUnsentChanges();
 }
 
 class AuthHouseholdSession implements HouseholdSession {
@@ -30,4 +33,6 @@ class AuthHouseholdSession implements HouseholdSession {
       });
   @override
   Future<void> signOut() => _auth.signOut();
+  @override
+  Future<bool> hasUnsentChanges() => _auth.hasUnsentChanges();
 }

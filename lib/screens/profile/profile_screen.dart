@@ -6,7 +6,6 @@ import '../../models/user_profile.dart';
 import '../../providers/household_provider.dart';
 import '../../providers/profile_provider.dart';
 import '../../routes/app_routes.dart';
-import '../../services/household_session.dart';
 import '../../services/user_repository.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_spacing.dart';
@@ -17,6 +16,7 @@ import '../../widgets/app_text_field.dart';
 import '../../widgets/feedback_widgets.dart';
 import '../../widgets/headers.dart';
 import '../../widgets/member_avatar.dart';
+import '../../widgets/sign_out_button.dart';
 
 /// Account details, profile editing and sign out, separate from household
 /// management (S07).
@@ -81,22 +81,7 @@ class ProfileScreen extends StatelessWidget {
               style: AppTextStyles.bodyMuted,
             ),
             const SizedBox(height: AppSpacing.lg),
-            AppButton(
-              label: 'Sign out',
-              icon: Icons.logout_rounded,
-              style: AppButtonStyle.secondary,
-              onPressed: () async {
-                try {
-                  await context.read<HouseholdSession>().signOut();
-                } catch (_) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content:
-                            Text('Could not sign out. Please try again.')));
-                  }
-                }
-              },
-            ),
+            const SignOutButton(),
             const SizedBox(height: AppSpacing.xxl),
           ],
         ),

@@ -32,6 +32,7 @@ class _TestAuthService implements AuthService {
 
 class TestHouseholdSession implements HouseholdSession {
   String? uid;
+  bool unsentChanges = false;
   final events = StreamController<String?>.broadcast();
   TestHouseholdSession(this.uid);
   @override
@@ -44,6 +45,9 @@ class TestHouseholdSession implements HouseholdSession {
     uid = value;
     events.add(value);
   }
+
+  @override
+  Future<bool> hasUnsentChanges() async => unsentChanges;
 
   @override
   Future<void> signOut() async {
