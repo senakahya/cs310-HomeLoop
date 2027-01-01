@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data/firestore_paths.dart';
 import '../models/user_profile.dart';
+import 'offline_write.dart';
 
 /// Reads and writes the signed-in user's profile document, users/{uid}.
 ///
@@ -14,10 +15,15 @@ import '../models/user_profile.dart';
 /// name, email, colorHex, activeHouseholdId and createdAt. Any extra field
 /// makes the security rules reject the write.
 class UserRepository {
-  UserRepository({FirebaseFirestore? firestore})
+  UserRepository(
+      {FirebaseFirestore? firestore, this.serverTimeout = kServerTimeout})
       : _db = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
+
+  /// How long a profile save waits for the server before it counts as saved
+  /// on this device only.
+  final Duration serverTimeout;
 
   /// Avatar colours a new user can get. The same palette the members used
   /// in the Step 2 demo data, so new accounts fit the existing design.
@@ -67,13 +73,18 @@ class UserRepository {
   /// in households/{hid}/members/{uid}, and firestore.rules require that copy
   /// to match users/{uid} (displayMatches). So the profile and all member
   /// copies are written in one batch: either all of them change or none.
-  Future<void> updateProfile(UserProfile profile) async {
+  ///
+  /// Returns false when there is no connection: the change is then saved on
+  /// the device and Firestore sends it when the connection is back.
+  Future<bool> updateProfile(UserProfile profile) async {
     final uid = profile.id;
     final fields = profile.toEditableMap();
 
     // The user's private household index lists the households they are in.
-    final index =
-        await _db.collection(FirestorePaths.userHouseholds(uid)).get();
+    final households = _db.collection(FirestorePaths.userHouseholds(uid));
+    final index = await households.get().timeout(serverTimeout,
+        onTimeout: () =>
+            households.get(const GetOptions(source: Source.cache)));
 
     final batch = _db.batch();
     batch.update(_userDoc(uid), fields);
@@ -83,7 +94,7 @@ class UserRepository {
         fields,
       );
     }
-    await batch.commit();
+    return waitForServer(batch.commit(), timeout: serverTimeout);
   }
 
   /// Whether users/{uid} exists, e.g. to repair an account whose profile

@@ -11,8 +11,15 @@ class AuthValidators {
     return null;
   }
 
+  /// Longest name a user can have, on sign-up and on the Profile screen.
+  static const int maxNameLength = 40;
+
   static String? name(String? value) {
-    if ((value?.trim() ?? '').isEmpty) return 'Name is required';
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return 'Name is required';
+    if (v.length > maxNameLength) {
+      return 'Use at most $maxNameLength characters';
+    }
     return null;
   }
 
