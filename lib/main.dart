@@ -115,7 +115,8 @@ class _HomeLoopAppState extends State<HomeLoopApp> {
       _messenger.currentState?.removeCurrentSnackBar();
     }
     // Inventory and shopping follow the signed-in user's active household.
-    _inventory.bind(householdId: _homes.householdId);
+    _inventory.bind(
+        householdId: _homes.householdId, userId: _homes.userId);
     _shopping.bind(
         householdId: _homes.householdId, currentUserId: _homes.userId ?? '');
     final notice = _homes.takeNotice();
